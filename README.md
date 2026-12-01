@@ -7,6 +7,8 @@
     <a href="README_ZH.md">简体中文</a>
   </p>
   <p>
+    <a href="https://github.com/zhaoyibo2014/VoiceRead/actions/workflows/build-android.yml"><img src="https://github.com/zhaoyibo2014/VoiceRead/actions/workflows/build-android.yml/badge.svg" alt="Android CI" /></a>
+    <a href="https://github.com/zhaoyibo2014/VoiceRead/releases/latest"><img src="https://img.shields.io/github/v/release/zhaoyibo2014/VoiceRead?color=0A6655&style=flat-square" alt="Latest Release" /></a>
     <img src="https://img.shields.io/badge/Platform-Android%2010%2B%20(ARM64)-0A6655?style=flat-square" alt="Android 10+" />
     <img src="https://img.shields.io/badge/APK%20Size-~19%20MB-0A6655?style=flat-square" alt="APK Size" />
     <img src="https://img.shields.io/badge/Offline-100%25%20On--Device-10B981?style=flat-square" alt="100% Offline" />
@@ -20,6 +22,22 @@
 **VoiceRead (声阅)** turns any local **EPUB / TXT** book into a multi-character voiced audiobook using **100% offline on-device AI voice cloning** — no cloud APIs, no subscriptions, no internet required after downloading models, and zero voice data ever leaves your phone.
 
 Designed for real daily listening on modern ARM64 Android phones, VoiceRead combines a **slim ~19 MB APK**, **three switchable offline voice-cloning engine tiers**, **local chapter WAV caching & one-tap chapter pre-synthesis**, and a **multi-process zero-residue memory architecture**.
+
+---
+
+## Screenshots
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center"><img src="docs/screenshots/bookshelf.png" width="165" alt="Bookshelf" /><br /><sub><b>Bookshelf</b></sub></td>
+      <td align="center"><img src="docs/screenshots/reader_paper.png" width="165" alt="Warm Paper Reader" /><br /><sub><b>Warm Paper Reader</b></sub></td>
+      <td align="center"><img src="docs/screenshots/reader_theater.png" width="165" alt="Immersive Theater" /><br /><sub><b>Immersive Theater</b></sub></td>
+      <td align="center"><img src="docs/screenshots/voice_studio.png" width="165" alt="Voice Studio" /><br /><sub><b>Voice Studio</b></sub></td>
+      <td align="center"><img src="docs/screenshots/model_hub.png" width="165" alt="Model Hub & Memory Guard" /><br /><sub><b>Model Hub & Guard</b></sub></td>
+    </tr>
+  </table>
+</div>
 
 ---
 

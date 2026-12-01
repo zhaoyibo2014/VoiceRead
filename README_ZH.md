@@ -7,6 +7,8 @@
     <a href="README_ZH.md"><strong>简体中文</strong></a>
   </p>
   <p>
+    <a href="https://github.com/zhaoyibo2014/VoiceRead/actions/workflows/build-android.yml"><img src="https://github.com/zhaoyibo2014/VoiceRead/actions/workflows/build-android.yml/badge.svg" alt="Android CI" /></a>
+    <a href="https://github.com/zhaoyibo2014/VoiceRead/releases/latest"><img src="https://img.shields.io/github/v/release/zhaoyibo2014/VoiceRead?color=0A6655&style=flat-square" alt="最新版本" /></a>
     <img src="https://img.shields.io/badge/平台-Android%2010%2B%20(ARM64)-0A6655?style=flat-square" alt="Android 10+" />
     <img src="https://img.shields.io/badge/安装包体积-~19%20MB-0A6655?style=flat-square" alt="APK 体积" />
     <img src="https://img.shields.io/badge/离线运行-100%25%20本地推理-10B981?style=flat-square" alt="100% 离线" />
@@ -20,6 +22,22 @@
 **「声阅 / VoiceRead」**是一款专为 Android ARM64 手机打造的 **100% 离线 AI 声音克隆有声书应用**：导入任意本地 **EPUB / TXT** 电子书，用你采集或导入的几秒钟声音样本，即可完全断网生成**多人分角色演播有声剧**——无云端 API、无会员订阅、声音样本永不上传。
 
 应用本体仅 **~19 MB**，提供**三档可切换离线声音克隆引擎**、**本地章节 WAV 音频缓存与一键「缓存本章」**，以及**多进程零残留内存守护架构**，兼顾日常长篇听书的丝滑低耗与旗舰模型的拟真剧场体验。
+
+---
+
+## 界面预览
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center"><img src="docs/screenshots/bookshelf.png" width="165" alt="多人有声剧书架" /><br /><sub><b>有声剧书架</b></sub></td>
+      <td align="center"><img src="docs/screenshots/reader_paper.png" width="165" alt="暖色纸感伴读" /><br /><sub><b>暖色纸感伴读</b></sub></td>
+      <td align="center"><img src="docs/screenshots/reader_theater.png" width="165" alt="暗夜沉浸剧场" /><br /><sub><b>沉浸剧场演播</b></sub></td>
+      <td align="center"><img src="docs/screenshots/voice_studio.png" width="165" alt="声线工坊" /><br /><sub><b>声线采集工坊</b></sub></td>
+      <td align="center"><img src="docs/screenshots/model_hub.png" width="165" alt="模型与内存守护" /><br /><sub><b>模型与内存守护</b></sub></td>
+    </tr>
+  </table>
+</div>
 
 ---
 

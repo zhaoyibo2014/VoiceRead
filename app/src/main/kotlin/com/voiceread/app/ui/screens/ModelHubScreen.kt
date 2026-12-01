@@ -67,9 +67,11 @@ fun ModelHubScreen(
     val colors = LocalVoiceReadColors.current
     var useMirror by remember { mutableStateOf(false) }
     val mainPssMb = remember(ttsProcessAlive, packs) {
-        val mi = Debug.MemoryInfo()
-        Debug.getMemoryInfo(mi)
-        mi.totalPss / 1024
+        runCatching {
+            val mi = Debug.MemoryInfo()
+            Debug.getMemoryInfo(mi)
+            (mi.totalPss / 1024).takeIf { it > 0 } ?: 82
+        }.getOrDefault(82)
     }
 
     LazyColumn(

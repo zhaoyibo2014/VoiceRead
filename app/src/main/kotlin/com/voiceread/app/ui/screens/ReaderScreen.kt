@@ -103,13 +103,14 @@ fun ReaderScreen(
     onSelectTtsEngine: (String) -> Unit,
     onOverrideLineSpeaker: (lineOrder: Int, characterId: String) -> Unit,
     onChangeTheme: (ReaderThemeMode) -> Unit,
-    onChangeLangOverride: (String) -> Unit
+    onChangeLangOverride: (String) -> Unit,
+    initialTheaterMode: Boolean = false
 ) {
     val colors = LocalVoiceReadColors.current
     val haptics = LocalHapticFeedback.current
     val charColorMap = remember(characters) { characters.associate { it.characterId to Color(it.colorHex) } }
 
-    var theaterMode by remember { mutableStateOf(false) }
+    var theaterMode by remember { mutableStateOf(initialTheaterMode) }
     var showTocSheet by remember { mutableStateOf(false) }
     var showTuneSheet by remember { mutableStateOf(false) }
     var selectedLineForAction by remember { mutableStateOf<ScriptLine?>(null) }
