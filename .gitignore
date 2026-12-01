@@ -1,0 +1,32 @@
+# Gradle & Android build artifacts
+.gradle/
+.kotlin/
+build/
+*/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*/.cxx/
+
+# Local SDK / IDE configs
+local.properties
+*.iml
+.idea/
+.DS_Store
+Thumbs.db
+
+# Keystores & secrets
+*.jks
+*.keystore
+!debug.keystore
+
+# Unused local Vulkan checkout (GGML_VULKAN=OFF)
+third_party/vulkan-deps/
+
+# Built APKs / AABs & temporary scratch
+*.apk
+*.ap_
+*.aab
+*.log
+*.part
+*.tmp

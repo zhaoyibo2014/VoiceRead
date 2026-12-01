@@ -1,0 +1,137 @@
+<div align="center">
+  <img src="docs/logo.png" alt="声阅 VoiceRead 图标" width="116" />
+  <h1>声阅 · VoiceRead</h1>
+  <p><strong>100% 端侧离线 Android AI 声音克隆有声书 & 多人有声剧阅读器</strong></p>
+  <p>
+    <a href="README.md">English</a> &nbsp;|&nbsp;
+    <a href="README_ZH.md"><strong>简体中文</strong></a>
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/平台-Android%2010%2B%20(ARM64)-0A6655?style=flat-square" alt="Android 10+" />
+    <img src="https://img.shields.io/badge/安装包体积-~19%20MB-0A6655?style=flat-square" alt="APK 体积" />
+    <img src="https://img.shields.io/badge/离线运行-100%25%20本地推理-10B981?style=flat-square" alt="100% 离线" />
+    <img src="https://img.shields.io/badge/界面框架-Jetpack%20Compose-4285F4?style=flat-square" alt="Jetpack Compose" />
+    <img src="https://img.shields.io/badge/开源协议-MIT-blue?style=flat-square" alt="MIT 协议" />
+  </p>
+</div>
+
+---
+
+**「声阅 / VoiceRead」**是一款专为 Android ARM64 手机打造的 **100% 离线 AI 声音克隆有声书应用**：导入任意本地 **EPUB / TXT** 电子书，用你采集或导入的几秒钟声音样本，即可完全断网生成**多人分角色演播有声剧**——无云端 API、无会员订阅、声音样本永不上传。
+
+应用本体仅 **~19 MB**，提供**三档可切换离线声音克隆引擎**、**本地章节 WAV 音频缓存与一键「缓存本章」**，以及**多进程零残留内存守护架构**，兼顾日常长篇听书的丝滑低耗与旗舰模型的拟真剧场体验。
+
+---
+
+## 核心特性
+
+### 1. 三档离线声音克隆引擎（按需下载 · 覆盖安装保留）
+所有模型均在应用内**「模型」**页按需下载（支持 HTTP Range 断点续传与国内加速镜像源，下完永久断网使用）：
+
+| 引擎档位 | 技术栈 | 模型体积 | 小米 14 Pro 实测速度 | 适用场景 |
+|---|---|---|---|---|
+| **极速克隆引擎（日常推荐）** | `Matcha-TTS (3步)` + `Vocos 22kHz` + `OpenVoice V2 (ONNX XNNPACK)` | ~263 MB | **RTF ~0.48–0.51**（实时 2× 速），声纹提取仅 `57 ms` | 日常长篇连听、流畅不卡顿、低发热省内存 |
+| **0.6B 轻量原声引擎** | `Qwen3-TTS-0.6B-Base (Q4_K_M)`（定制 `qwentts.cpp + ggml`） | ~884 MB | ARM64 `i8mm + CPU_REPACK` 优化 | 8GB 内存设备上的多语种拟真语气平衡档 |
+| **1.7B 旗舰剧场引擎** | `Qwen3-TTS-1.7B-Base (Q4_K_M)` + `12Hz Tokenizer (Q8_0)` | ~1.51 GB | **RTF ~0.95**，首块输出 `394 ms` | 极致音色还原、气息细节与 10 语种跨语种朗读（推荐搭配「缓存本章」） |
+
+### 2. 本地章节 WAV 音频缓存 + 一键「缓存本章」
+- **边听边自动存盘**：每朗读完一句自动以 24kHz 单声道 16-bit WAV 原子落盘（600 MB LRU 自动淘汰上限），缓存键严格隔离「书籍 + 章节 + 引擎档位 + 角色声线 + 文本语种」，切引擎或换配音绝不串音。
+- **命中缓存毫秒秒播**：再次回听或跳转已缓存句子时，**< 3 ms** 直读播放，**0% TTS 推理 CPU、0 推理内存占用**，真正零发热省电畅听。
+- **阅读器一键「缓存本章」**：播控栏内置「缓存本章」胶囊按钮，支持后台预合成整章音频、实时显示进度、随时停止且已合成句子完整保留；即使是 **1.7B 旗舰剧场模型**，提前缓存本章也能像传统读书 App 一样零卡顿畅听。
+
+### 3. 四进程零残留内存守护架构
+所有重型 AI 推理与主阅读器严格进程隔离，用完即物理销毁，绝不常驻吃后台内存：
+
+```mermaid
+flowchart TD
+    UI[":main 主阅读器进程 (~85 MB)<br/>Jetpack Compose 书架 · 声线工坊 · 双态阅读器<br/>Room 数据库 · AudioTrack · 章节 WAV 缓存"]
+    PURIFY[":purify 声线净化进程（用完即毁）<br/>MediaExtractor · GTCRN 降噪 · Silero VAD<br/>可选 SenseVoice 字幕识别 → killProcess() = 0 MB"]
+    DIRECTOR[":director AI 导演进程（用完即毁）<br/>可选 Qwen3-0.6B 复杂群戏角色消歧 → 0 MB"]
+    TTS[":tts 离线朗读进程（mediaPlayback 前台服务）<br/>极速克隆 / Qwen3-TTS 互斥常驻<br/>大中性能核亲和绑定 · 暂停 60s 自动销毁 → 0 MB"]
+
+    UI -- "声线采集 / 导入净化" --> PURIFY
+    UI -- "可选群戏精修" --> DIRECTOR
+    UI -- "AIDL 流式 24kHz PCM" --> TTS
+    UI -- "缓存命中 (< 3 ms, 0% TTS 耗电)" --> CACHE[(files/audio_cache/<br/>600 MB LRU 音频缓存)]
+```
+
+### 4. 声线工坊与暖色纸感双态阅读器
+- **三种声音采集方式**（支持左右滑动切页与桌面悬浮录制球）：
+  - **手机内录**：严格调用 Android `AudioPlaybackCapture` 捕获应用内纯净原声；
+  - **麦克风录制**：现场朗读 8~15 秒即可刻录个人声线；
+  - **导入音视频文件**：原生 `MediaExtractor` 直接抽轨（0 FFmpeg 体积冗余）。
+- **端侧人声净化流水线**：可选 `GTCRN` 降噪去混响 + `Silero VAD` 自动优选黄金人声片段 + 零模型 F0 基频男女声识别 + 可选 `SenseVoice INT8` 离线字幕转写（助力 ICL 语气还原）。
+- **纸感伴读 ↔ 沉浸剧场双态阅读**：
+  - 本地 **EPUB + TXT** 解析与智能断句，零模型 `FastCastScanner` 自动拆出 Top-X 主角台词与旁白；
+  - 默认暖润纸感主题（`#F5ECE0` / `#FFFCF7` / `#0A6655`），支持一键切深色沉浸剧场模式、轻点任意句「从此句听 / 现场换说话人」、以及排版抽屉内一键切换离线朗读引擎。
+
+---
+
+## 真机实测数据（小米 14 Pro · 骁龙 8 Gen 3 · 纯 CPU）
+
+测试环境：Android 16 / HyperOS 3.0，长篇中文小说正文（单句 48~49 字，对应 ~9.8~11.6 秒语音）：
+
+| 运行模式 | 声纹提取耗时 | 单句合成耗时 | 实时率（RTF） | `:tts` 峰值内存 |
+|---|---|---|---|---|
+| **本地章节缓存命中** | — | **< 3 ms** | **0.000** | **0 MB** |
+| **极速克隆引擎**（`Matcha + Vocos + OpenVoice V2 XNNPACK`） | `57 ms`（`openvoice_se.bin`） | `4.80 s`（生成 `9.93 s` 音频，底座 `0.71 s` + 音色迁移 `4.08 s`） | **0.483**（实时 2.07× 速） | **729 MB** |
+| **Qwen3-TTS 1.7B 旗舰**（定制 `i8mm + CPU_REPACK + LLAMAFILE`） | ~2.5 s（`speaker_emb_17b.bin`） | `11.07 s`（生成 `11.60 s` 音频，首块 `394 ms`） | **0.955**（实时 1.05× 速） | **1.94 GB** |
+
+### 针对移动端 ARM64 的底层 C++ / GGML 深度优化（`third_party/qwentts.cpp`）
+- 开启 **`-march=armv8.2-a+dotprod+fp16+i8mm`**、**`GGML_CPU_REPACK`**（自动重排 242 个线性量化权重含融合 QKV 为 `q4_K_8x8` / `q8_0_4x8`）与 **`GGML_LLAMAFILE`**（DAC 声码器卷积走 `tinyBLAS` FP16/F32 GEMM）。
+- DAC `ConvTranspose1d` 权重保持 **FP16** + 1D 直接 FP16 `im2col` + **ARM64 NEON 4 路向量化融合 Snake 激活**，声码器解码耗时实现 **4.04× 提速**（`11.99 s → 2.96 s`）。
+- 动态读取 `cpuinfo_max_freq` 并通过 `sched_setaffinity` 将推理线程精准绑定至大/中性能核，避开小核拖累同步栅栏。
+- 针对移动端精简 `talker_kv` 长度并在权重加载完成后执行 `madvise(MADV_DONTNEED)`，`:tts` 峰值内存从 **`4.51 GB` 压降至 `1.94 GB`**。
+
+---
+
+## 工程模块结构
+
+```text
+voiceread-android/
+├── app/                     # Jetpack Compose UI、Room 数据库、模型中心、章节 WAV 缓存、播放总控与录制服务
+├── core-book-engine/        # 本地 EPUB / TXT 书籍解析与智能断句（SentenceSplitter）
+├── core-cast-analyzer/      # 零模型角色扫描（FastCastScanner）+ 可选本地 Qwen3-0.6B AI 导演
+├── core-audio-purify/       # 独立 :purify 进程（MediaExtractor、GTCRN、Silero VAD、SenseVoice）
+├── core-tts-native/         # 独立 :tts 进程（FastCloneTtsEngine + QwenTtsBridge JNI + CMake/NDK）
+├── third-party-sherpa/      # sherpa-onnx Android AAR 封装模块
+└── third_party/qwentts.cpp/ # 含 Android ARM64 深度优化的 qwentts.cpp + ggml 源码（MIT）
+```
+
+---
+
+## 从源码编译
+
+### 环境要求
+- **JDK 17**
+- **Android SDK**（compileSdk `35`，minSdk `29`）
+- **Android NDK `27.2.12479018`** 与 **CMake `3.22.1`**
+
+### 编译步骤
+```bash
+git clone https://github.com/zhaoyibo2014/VoiceRead.git
+cd VoiceRead
+
+# 如有需要，配置本机 Android SDK 路径：
+# echo "sdk.dir=/你的/Android/sdk/路径" > local.properties
+
+# 编译 arm64-v8a Release 安装包（约 19 MB）
+./gradlew :app:assembleRelease
+```
+
+编译产物位于：`app/build/outputs/apk/release/app-release.apk`。
+也可直接前往 [GitHub Releases](https://github.com/zhaoyibo2014/VoiceRead/releases) 下载已编译好的 APK 安装体验。
+
+---
+
+## 开源致谢与模型许可说明
+
+本项目自有应用源码采用 **MIT 开源协议**（见 [LICENSE](LICENSE)）。
+
+特别鸣谢以下优秀开源项目：
+- **[qwentts.cpp](https://github.com/Serveurperso/qwentts.cpp)** & **[ggml](https://github.com/ggml-org/ggml)** — MIT License
+- **[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)** — Apache-2.0 License
+- **[ONNX Runtime](https://github.com/microsoft/onnxruntime)** — MIT License
+- **[OpenVoice V2](https://github.com/myshell-ai/OpenVoice)** & **[voiceclonnx/openvoice-v2](https://huggingface.co/voiceclonnx/openvoice-v2)** — MIT License
+
+> **关于按需下载的第三方模型**：本仓库不包含任何模型权重文件，所有模型均由用户在 App 内按需从上游公开源下载。各模型权重遵循其各自的上游许可协议（例如 Qwen3-TTS 为 Apache-2.0、OpenVoice V2 为 MIT、`matcha-icefall-zh-baker` 所用 DataBaker 数据集限非商业用途）。请遵守当地法律法规，仅在合法授权范围内进行声音克隆与使用。

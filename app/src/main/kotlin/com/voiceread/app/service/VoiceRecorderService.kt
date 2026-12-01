@@ -1,0 +1,355 @@
+package com.voiceread.app.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import com.voiceread.app.MainActivity
+import com.voiceread.app.R
+import com.voiceread.purify.WavCodec
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+data class RecorderUiState(
+    val isRecording: Boolean = false,
+    val isInternalMode: Boolean = true,
+    val elapsedSec: Float = 0f,
+    val maxSec: Float = 15f,
+    val liveLevel: Float = 0f,
+    val isSignalDetected: Boolean = false,
+    val lastCapturedFilePath: String? = null,
+    val lastCapturedSource: String? = null,
+    val lastCaptureSilentWarning: Boolean = false,
+    val statusText: String = "轻点按钮开始采集声线"
+)
+
+/**
+ * 前台双源录声服务：
+ *  - 手机内录（AudioPlaybackCapture）：纯系统媒体音轨直采，零环境杂音，录完立即释放通道；
+ *  - 麦克风直录（MIC）：适合安静环境直接录制真人说话声。
+ */
+class VoiceRecorderService : Service() {
+    companion object {
+        const val ACTION_START_MIC = "com.voiceread.app.REC_START_MIC"
+        const val ACTION_START_INTERNAL = "com.voiceread.app.REC_START_INTERNAL"
+        const val ACTION_STOP_FINISH = "com.voiceread.app.REC_STOP_FINISH"
+        const val ACTION_CANCEL = "com.voiceread.app.REC_CANCEL"
+        const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_RESULT_DATA = "result_data"
+        const val EXTRA_OPEN_APP_ON_FINISH = "open_app_on_finish"
+
+        private const val PREFS_RECORDER = "voiceread_recorder_prefs"
+        private const val KEY_MAX_SECONDS = "max_record_seconds"
+        private const val KEY_DEFAULT_FULLBAND = "default_fullband_24k"
+        private const val KEY_PREFER_INTERNAL = "prefer_internal_capture"
+
+        private const val CHANNEL_ID = "voiceread_recorder"
+        private const val NOTIF_ID = 2001
+        private const val SAMPLE_RATE = 44100
+
+        private val _state = MutableStateFlow(RecorderUiState())
+        val state: StateFlow<RecorderUiState> = _state.asStateFlow()
+
+        fun getMaxSeconds(context: Context): Int =
+            context.getSharedPreferences(PREFS_RECORDER, Context.MODE_PRIVATE)
+                .getInt(KEY_MAX_SECONDS, 15).coerceIn(10, 15)
+
+        fun setMaxSeconds(context: Context, sec: Int) {
+            val clamped = if (sec <= 10) 10 else 15
+            context.getSharedPreferences(PREFS_RECORDER, Context.MODE_PRIVATE)
+                .edit().putInt(KEY_MAX_SECONDS, clamped).apply()
+            _state.value = _state.value.copy(maxSec = clamped.toFloat())
+        }
+
+        fun isDefaultFullband(context: Context): Boolean =
+            context.getSharedPreferences(PREFS_RECORDER, Context.MODE_PRIVATE)
+                .getBoolean(KEY_DEFAULT_FULLBAND, true)
+
+        fun setDefaultFullband(context: Context, fullband: Boolean) {
+            context.getSharedPreferences(PREFS_RECORDER, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_DEFAULT_FULLBAND, fullband).apply()
+        }
+
+        fun isPreferInternalCapture(context: Context): Boolean =
+            context.getSharedPreferences(PREFS_RECORDER, Context.MODE_PRIVATE)
+                .getBoolean(KEY_PREFER_INTERNAL, true)
+
+        fun setPreferInternalCapture(context: Context, internal: Boolean) {
+            context.getSharedPreferences(PREFS_RECORDER, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_PREFER_INTERNAL, internal).apply()
+        }
+
+        fun consumeCapturedResult(nextStatusText: String = "轻点按钮开始采集声线") {
+            _state.value = _state.value.copy(
+                lastCapturedFilePath = null,
+                lastCaptureSilentWarning = false,
+                statusText = nextStatusText
+            )
+        }
+    }
+
+    private val recording = AtomicBoolean(false)
+    private val cancelled = AtomicBoolean(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var mediaProjection: MediaProjection? = null
+    @Volatile private var openAppOnFinish = false
+
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            recording.set(false)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP_FINISH -> {
+                recording.set(false)
+                return START_NOT_STICKY
+            }
+            ACTION_CANCEL -> {
+                cancelled.set(true)
+                recording.set(false)
+                return START_NOT_STICKY
+            }
+            ACTION_START_MIC -> {
+                if (recording.get()) return START_NOT_STICKY
+                openAppOnFinish = intent.getBooleanExtra(EXTRA_OPEN_APP_ON_FINISH, false)
+                val maxSec = getMaxSeconds(this)
+                startForegroundSafe(false, "正在麦克风录声（${maxSec} 秒自动完成，可随时点停止）")
+                startCaptureThread(internalMode = false, maxSeconds = maxSec)
+            }
+            ACTION_START_INTERNAL -> {
+                if (recording.get()) return START_NOT_STICKY
+                openAppOnFinish = intent.getBooleanExtra(EXTRA_OPEN_APP_ON_FINISH, false)
+                val rc = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+                @Suppress("DEPRECATION")
+                val data = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
+                if (data == null) {
+                    stopSelfClean()
+                    return START_NOT_STICKY
+                }
+                val maxSec = getMaxSeconds(this)
+                startForegroundSafe(true, "正在纯内录系统音频（${maxSec} 秒自动完成并释放通道）")
+                val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                mediaProjection = mpm.getMediaProjection(rc, data)?.also {
+                    it.registerCallback(projectionCallback, mainHandler)
+                }
+                if (mediaProjection == null) {
+                    _state.value = _state.value.copy(isRecording = false, statusText = "内录会话未生效，请重试")
+                    stopSelfClean()
+                    return START_NOT_STICKY
+                }
+                startCaptureThread(internalMode = true, maxSeconds = maxSec)
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startForegroundSafe(internalMode: Boolean, contentText: String) {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "声阅录声助手", NotificationManager.IMPORTANCE_LOW)
+        )
+        val openPi = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).apply { putExtra("open_tab", "studio") },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopPi = PendingIntent.getService(
+            this, 1, Intent(this, VoiceRecorderService::class.java).setAction(ACTION_STOP_FINISH),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val cancelPi = PendingIntent.getService(
+            this, 2, Intent(this, VoiceRecorderService::class.java).setAction(ACTION_CANCEL),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(if (internalMode) "声阅 · 手机内录进行中" else "声阅 · 麦克风录声中")
+            .setContentText(contentText)
+            .setSmallIcon(R.drawable.ic_tile_mic)
+            .setContentIntent(openPi)
+            .addAction(0, "完成提取", stopPi)
+            .addAction(0, "取消", cancelPi)
+            .setOngoing(true)
+            .build()
+
+        val fgsType = if (internalMode) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        } else {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        }
+        startForeground(NOTIF_ID, notif, fgsType)
+    }
+
+    private fun startCaptureThread(internalMode: Boolean, maxSeconds: Int) {
+        recording.set(true)
+        cancelled.set(false)
+        _state.value = RecorderUiState(
+            isRecording = true,
+            isInternalMode = internalMode,
+            elapsedSec = 0f,
+            maxSec = maxSeconds.toFloat(),
+            statusText = if (internalMode) "正在内录系统音频，请播放目标视频…" else "正在麦克风录声，请自然朗读…"
+        )
+
+        Thread({
+            var audioRecord: AudioRecord? = null
+            try {
+                val minBuf = AudioRecord.getMinBufferSize(
+                    SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+                )
+                val bufSize = maxOf(minBuf * 2, 8192)
+                audioRecord = if (internalMode) {
+                    val proj = mediaProjection ?: error("内录通道不可用")
+                    val cfg = AudioPlaybackCaptureConfiguration.Builder(proj)
+                        .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                        .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                        .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                        .build()
+                    val fmt = AudioFormat.Builder()
+                        .setSampleRate(SAMPLE_RATE)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                        .build()
+                    AudioRecord.Builder()
+                        .setAudioFormat(fmt)
+                        .setBufferSizeInBytes(bufSize)
+                        .setAudioPlaybackCaptureConfig(cfg)
+                        .build()
+                } else {
+                    AudioRecord(
+                        MediaRecorder.AudioSource.MIC,
+                        SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        bufSize
+                    )
+                }
+
+                if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
+                    error("录音通道初始化失败")
+                }
+
+                val maxSamples = SAMPLE_RATE * maxSeconds
+                val collected = FloatArray(maxSamples)
+                var totalRead = 0
+                val shortBuf = ShortArray(2048)
+
+                audioRecord.startRecording()
+                val startMs = System.currentTimeMillis()
+                var maxAbs = 0
+                var lastEmitMs = 0L
+
+                while (recording.get() && totalRead < maxSamples) {
+                    val n = audioRecord.read(shortBuf, 0, shortBuf.size)
+                    if (n > 0) {
+                        var sumSq = 0.0
+                        val take = minOf(n, maxSamples - totalRead)
+                        for (i in 0 until take) {
+                            val v = shortBuf[i]
+                            val av = abs(v.toInt())
+                            if (av > maxAbs) maxAbs = av
+                            sumSq += av.toDouble() * av.toDouble()
+                            collected[totalRead++] = v / 32768f
+                        }
+                        val rms = sqrt(sumSq / take.coerceAtLeast(1))
+                        val level = (rms / 6500.0).coerceIn(0.0, 1.0).toFloat()
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmitMs >= 80L) {
+                            lastEmitMs = now
+                            val elapsed = ((now - startMs) / 1000f).coerceAtMost(maxSeconds.toFloat())
+                            _state.value = _state.value.copy(
+                                elapsedSec = elapsed,
+                                liveLevel = level,
+                                isSignalDetected = rms > 120.0
+                            )
+                        }
+                    } else if (n < 0) {
+                        break
+                    }
+                }
+
+                if (cancelled.get() || totalRead < SAMPLE_RATE / 2) {
+                    _state.value = RecorderUiState(
+                        isInternalMode = internalMode,
+                        maxSec = maxSeconds.toFloat(),
+                        statusText = "已取消录制"
+                    )
+                } else {
+                    val tempDir = File(cacheDir, "raw_captures").apply { mkdirs() }
+                    val outWav = File(tempDir, "cap_${System.currentTimeMillis()}.wav")
+                    WavCodec.writeMonoWav16(outWav, collected.copyOf(totalRead), SAMPLE_RATE)
+                    val isSilent = maxAbs < 30
+                    _state.value = RecorderUiState(
+                        isRecording = false,
+                        isInternalMode = internalMode,
+                        elapsedSec = totalRead / SAMPLE_RATE.toFloat(),
+                        maxSec = maxSeconds.toFloat(),
+                        lastCapturedFilePath = if (isSilent) null else outWav.absolutePath,
+                        lastCapturedSource = if (internalMode) "INTERNAL" else "MIC",
+                        lastCaptureSilentWarning = isSilent,
+                        statusText = if (isSilent) {
+                            if (internalMode) "未捕获到音频信号，当前应用可能限制内录，可左滑切换「麦克风」或「导入文件」"
+                            else "未检测到声音，请调大音量或靠近麦克风重试"
+                        } else {
+                            "采集完成，正在提取纯净声线…"
+                        }
+                    )
+                    if (!isSilent && openAppOnFinish) {
+                        runCatching {
+                            val openIntent = Intent(this, MainActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                                putExtra("open_tab", "studio")
+                            }
+                            startActivity(openIntent)
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                _state.value = RecorderUiState(
+                    isInternalMode = internalMode,
+                    maxSec = maxSeconds.toFloat(),
+                    statusText = "录制失败：${t.message}"
+                )
+            } finally {
+                recording.set(false)
+                runCatching { audioRecord?.stop() }
+                runCatching { audioRecord?.release() }
+                stopSelfClean()
+            }
+        }, "VoiceReadRecorder").start()
+    }
+
+    private fun stopSelfClean() {
+        mediaProjection?.let {
+            runCatching { it.unregisterCallback(projectionCallback) }
+            runCatching { it.stop() }
+        }
+        mediaProjection = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+}
