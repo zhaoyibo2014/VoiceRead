@@ -98,7 +98,7 @@ class VoiceReadRepository(
             db.bookDao().upsertBook(bookEntity)
             db.bookDao().insertChapters(chapterEntities)
 
-            val allVoices = db.voiceProfileDao().getAll().map { it.toSlotInfo() }
+            val allVoices = buildCastCandidateVoices()
             val autoMap = AutoCastMatcher.autoAssignVoices(scanReport.characters, bookEntity.castTopX, allVoices)
             val charEntities = scanReport.characters.map { cp ->
                 BookCharacterEntity(
@@ -157,11 +157,24 @@ class VoiceReadRepository(
 
     suspend fun autoAssignCastVoices(bookId: String, topX: Int) = withContext(Dispatchers.IO) {
         val chars = db.bookDao().getCharacters(bookId).map { it.toDomain() }
-        val voices = db.voiceProfileDao().getAll().map { it.toSlotInfo() }
+        val voices = buildCastCandidateVoices()
         val autoMap = AutoCastMatcher.autoAssignVoices(chars, topX, voices)
         for ((charId, voiceId) in autoMap) {
             db.bookDao().assignVoice(bookId, charId, voiceId)
         }
+    }
+
+    /**
+     * 剧本拆声候选声线池：始终包含预置双女声离线精调原声（清润女声 sid=0 / 温婉女声 sid=1）
+     * 以及用户本地录制与本地导入的全部自定义声线。
+     */
+    private suspend fun buildCastCandidateVoices(): List<VoiceSlotInfo> {
+        val builtIns = com.voiceread.app.service.TtsPlaybackController.builtInBertVoices().map { it.toSlotInfo() }
+        val builtInIds = builtIns.map { it.voiceId }.toSet()
+        val userVoices = db.voiceProfileDao().getAll()
+            .filter { it.id !in builtInIds }
+            .map { it.toSlotInfo() }
+        return builtIns + userVoices
     }
 
     suspend fun updateBookTopX(bookId: String, topX: Int) = withContext(Dispatchers.IO) {

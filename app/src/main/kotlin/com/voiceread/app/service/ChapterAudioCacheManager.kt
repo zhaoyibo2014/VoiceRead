@@ -21,25 +21,40 @@ data class LineAudioKey(
     val voiceId: String,
     val lineOrder: Int,
     val text: String,
-    val lang: String
+    val lang: String,
+    val modelVersion: String = "v1",
+    val speedBucket: String = "1.00",
+    val speakerId: Int = 0
+)
+
+data class CachedLineAudio(
+    val pcm: FloatArray,
+    val sampleRate: Int
 )
 
 /**
- * 本地章节有声音频缓存管理器（24kHz 单声道 16-bit PCM WAV，原子落盘 + 600MB LRU 自动淘汰）：
+ * 本地章节有声音频缓存管理器（原生采样率 24kHz / 44.1kHz 单声道 16-bit PCM WAV，原子落盘 + 600MB LRU 自动淘汰）：
  *  - 存放于 files/audio_cache/，覆盖安装自动保留；
- *  - 缓存键隔离「书籍 + 章节 + 引擎档位 + 角色声线 + 文本语种」，切引擎或换配音绝不串音；
- *  - 命中缓存毫秒级直读播放（0% TTS CPU / 0 内存），未命中边播边自动缓存；
- *  - 支撑「缓存本章」后台整章离线预合成。
+ *  - 缓存键隔离「书籍 + 章节 + 引擎档位 + 模型版本 + 语速档位 + 角色声线 + 文本语种」，切模型、升级权重或改语速绝不串音；
+ *  - 读写自动保留原生 WAV 采样率头，定制 VITS 44.1kHz 全链路零重采样损毁；
+ *  - 命中缓存毫秒级直读播放（0% TTS CPU / 0 内存），未命中边播边自动缓存。
  */
-class ChapterAudioCacheManager(context: Context) {
+class ChapterAudioCacheManager(val cacheRoot: File) {
+    constructor(context: Context) : this(File(context.filesDir, "audio_cache").apply { mkdirs() })
+
     companion object {
         private const val TAG = "VoiceReadAudioCache"
-        const val SAMPLE_RATE = 24000
+        const val DEFAULT_SAMPLE_RATE = 24000
+        const val SAMPLE_RATE = DEFAULT_SAMPLE_RATE
         private const val MAX_CACHE_BYTES = 600L * 1024L * 1024L
         private const val EVICT_TARGET_BYTES = 510L * 1024L * 1024L
+
+        fun formatSpeedBucket(speed: Float): String = String.format(java.util.Locale.US, "%.2f", speed)
     }
 
-    val cacheRoot = File(context.filesDir, "audio_cache").apply { mkdirs() }
+    init {
+        cacheRoot.mkdirs()
+    }
 
     private val _revision = MutableStateFlow(0)
     val revision: StateFlow<Int> = _revision.asStateFlow()
@@ -51,7 +66,10 @@ class ChapterAudioCacheManager(context: Context) {
         val bookDir = File(cacheRoot, sha1Short(key.bookId, 12))
         val chDir = File(bookDir, "ch_${key.chapterIndex}")
         val profileDir = File(chDir, "${key.tierTag}_${sha1Short(key.voiceId, 10)}")
-        val hash = sha1Short("${key.lang}|${key.text}", 10)
+        val hash = sha1Short(
+            "${key.lang}|${key.modelVersion}|sid${key.speakerId}|${key.speedBucket}|${key.text}",
+            12
+        )
         return File(profileDir, "L${key.lineOrder}_$hash.wav")
     }
 
@@ -68,7 +86,7 @@ class ChapterAudioCacheManager(context: Context) {
         return count
     }
 
-    fun readLinePcm(key: LineAudioKey): FloatArray? {
+    fun readLineAudio(key: LineAudioKey): CachedLineAudio? {
         val f = fileFor(key)
         if (!f.isFile || f.length() <= 44L) return null
         return runCatching {
@@ -78,10 +96,39 @@ class ChapterAudioCacheManager(context: Context) {
             }
             val bytes = BufferedInputStream(FileInputStream(f)).use { it.readBytes() }
             if (bytes.size <= 44) return null
-            val dataLen = bytes.size - 44
+            val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+
+            var sampleRate = DEFAULT_SAMPLE_RATE
+            var dataOff = 44
+            var dataLen = bytes.size - 44
+
+            // 标准 RIFF/WAVE 解析，提取真实采样率与 data 块偏移
+            if (bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+                bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte()
+            ) {
+                var pos = 12
+                while (pos + 8 <= bytes.size) {
+                    val id = String(bytes, pos, 4, Charsets.US_ASCII)
+                    val sz = bb.getInt(pos + 4).coerceAtLeast(0)
+                    val body = pos + 8
+                    if (id == "fmt " && body + 16 <= bytes.size) {
+                        val parsedSr = bb.getInt(body + 4)
+                        if (parsedSr in 8000..96000) {
+                            sampleRate = parsedSr
+                        }
+                    } else if (id == "data") {
+                        dataOff = body
+                        dataLen = minOf(sz, bytes.size - body).coerceAtLeast(0)
+                        break
+                    }
+                    pos = body + sz + (sz and 1)
+                }
+            }
+
             val sampleCount = dataLen / 2
+            if (sampleCount <= 0) return null
             val out = FloatArray(sampleCount)
-            var p = 44
+            var p = dataOff
             for (i in 0 until sampleCount) {
                 val lo = bytes[p].toInt() and 0xFF
                 val hi = bytes[p + 1].toInt()
@@ -89,21 +136,24 @@ class ChapterAudioCacheManager(context: Context) {
                 out[i] = s / 32768f
                 p += 2
             }
-            out
+            CachedLineAudio(pcm = out, sampleRate = sampleRate)
         }.getOrNull()
     }
 
-    fun writeLinePcm(key: LineAudioKey, pcm24k: FloatArray) {
-        if (pcm24k.isEmpty()) return
+    fun readLinePcm(key: LineAudioKey): FloatArray? = readLineAudio(key)?.pcm
+
+    fun writeLinePcm(key: LineAudioKey, pcm: FloatArray, sampleRate: Int = DEFAULT_SAMPLE_RATE) {
+        if (pcm.isEmpty()) return
+        val safeSr = sampleRate.takeIf { it in 8000..96000 } ?: DEFAULT_SAMPLE_RATE
         val dst = fileFor(key)
         dst.parentFile?.mkdirs()
         val tmp = File(dst.parentFile, dst.name + ".tmp")
         try {
-            val dataBytes = pcm24k.size * 2
-            val header = buildWavHeader16Mono(dataBytes, SAMPLE_RATE)
+            val dataBytes = pcm.size * 2
+            val header = buildWavHeader16Mono(dataBytes, safeSr)
             val payload = ByteArray(dataBytes)
             var p = 0
-            for (v in pcm24k) {
+            for (v in pcm) {
                 val clamped = v.coerceIn(-1f, 1f)
                 val s = (clamped * 32767f).toInt().coerceIn(-32768, 32767)
                 payload[p] = (s and 0xFF).toByte()
@@ -127,7 +177,7 @@ class ChapterAudioCacheManager(context: Context) {
                 evictLruIfNeeded()
             }
         } catch (t: Throwable) {
-            Log.w(TAG, "writeLinePcm failed: ${t.message}")
+            runCatching { Log.w(TAG, "writeLinePcm failed: ${t.message}") }
             runCatching { tmp.delete() }
         }
     }
@@ -176,7 +226,7 @@ class ChapterAudioCacheManager(context: Context) {
                     removed++
                 }
             }
-            Log.i(TAG, "LRU evicted $removed cached audio lines, remaining=${total / (1024 * 1024)} MB")
+            runCatching { Log.i(TAG, "LRU evicted $removed cached audio lines, remaining=${total / (1024 * 1024)} MB") }
         }
     }
 

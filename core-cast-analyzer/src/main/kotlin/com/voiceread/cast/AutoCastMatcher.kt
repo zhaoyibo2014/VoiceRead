@@ -37,8 +37,9 @@ object AutoCastMatcher {
             .sortedBy { it.rankOrder }
             .take((clampedX - 1).coerceAtLeast(0))
 
-        var maleIdx = 0
-        var femaleIdx = 0
+        // 若同性别声线池有 2 条以上，实名主角优先错开旁白已占用的声线
+        var maleIdx = if (maleVoices.size > 1 && maleVoices[0].voiceId == narratorVoice.voiceId) 1 else 0
+        var femaleIdx = if (femaleVoices.size > 1 && femaleVoices[0].voiceId == narratorVoice.voiceId) 1 else 0
         for (cp in activeNamed) {
             if (cp.id in result) continue
             val chosen = when (cp.gender) {

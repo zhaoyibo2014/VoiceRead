@@ -574,11 +574,19 @@ private fun VoicePickerBottomSheetContent(
     var filter by remember { mutableStateOf("RECOMMEND") } // RECOMMEND | ALL | FEMALE | MALE
 
     val displayedVoices = remember(voices, filter, targetCharacter.gender) {
-        when (filter) {
+        val base = when (filter) {
             "FEMALE" -> voices.filter { it.gender == "FEMALE" }
             "MALE" -> voices.filter { it.gender == "MALE" }
-            "RECOMMEND" -> voices.sortedByDescending { it.gender == targetCharacter.gender }
+            "BUILTIN" -> voices.filter { it.isBuiltIn || it.sourceType == "BUILTIN" }
             else -> voices
+        }
+        if (filter == "RECOMMEND") {
+            base.sortedWith(
+                compareByDescending<VoiceProfileEntity> { it.gender == targetCharacter.gender }
+                    .thenByDescending { it.isBuiltIn || it.sourceType == "BUILTIN" }
+            )
+        } else {
+            base.sortedByDescending { it.isBuiltIn || it.sourceType == "BUILTIN" }
         }
     }
 
@@ -602,7 +610,7 @@ private fun VoicePickerBottomSheetContent(
         Spacer(Modifier.height(12.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("RECOMMEND" to "✨ 同性别优先", "ALL" to "全部", "FEMALE" to "♀ 女声", "MALE" to "♂ 男声").forEach { (k, label) ->
+            listOf("RECOMMEND" to "✨ 推荐", "BUILTIN" to "预置精调", "ALL" to "全部", "FEMALE" to "♀ 女声", "MALE" to "♂ 男声").forEach { (k, label) ->
                 val sel = filter == k
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -648,16 +656,30 @@ private fun VoicePickerBottomSheetContent(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(
-                                onClick = { onTogglePreview(v.cleanWavPath) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    if (playingPreviewPath == v.cleanWavPath) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                    "试听",
-                                    tint = colors.accent
-                                )
+                            val isBuiltInVoice = v.isBuiltIn || v.sourceType == "BUILTIN"
+                            if (isBuiltInVoice) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("精", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = { onTogglePreview(v.cleanWavPath) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        if (playingPreviewPath == v.cleanWavPath) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                        "试听",
+                                        tint = colors.accent
+                                    )
+                                }
                             }
+                            Spacer(Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -666,8 +688,26 @@ private fun VoicePickerBottomSheetContent(
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
+                                    Spacer(Modifier.width(6.dp))
+                                    val srcTag = when {
+                                        isBuiltInVoice -> "预置精调"
+                                        v.sourceType == "IMPORT" -> "本地导入"
+                                        else -> "本地录制"
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (isBuiltInVoice) colors.accent.copy(alpha = 0.15f) else colors.surface
+                                    ) {
+                                        Text(
+                                            text = srcTag,
+                                            color = if (isBuiltInVoice) colors.accent else colors.textSecondary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
                                     if (recommended) {
-                                        Spacer(Modifier.width(6.dp))
+                                        Spacer(Modifier.width(5.dp))
                                         Text("匹配", color = colors.accent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
@@ -676,7 +716,8 @@ private fun VoicePickerBottomSheetContent(
                                     "MALE" -> "♂ 男声"
                                     else -> "◎ 旁白/中性"
                                 }
-                                Text("$g · ${String.format("%.1fs", v.durationSec)}", color = colors.textSecondary, fontSize = 11.5.sp)
+                                val sub = if (isBuiltInVoice) "$g · 0ms 瞬切 · 真 BERT 韵律" else "$g · ${String.format("%.1fs", v.durationSec)}"
+                                Text(sub, color = colors.textSecondary, fontSize = 11.5.sp)
                             }
                             if (selected) {
                                 Icon(Icons.Rounded.Check, "已选", tint = colors.accent, modifier = Modifier.size(20.dp))

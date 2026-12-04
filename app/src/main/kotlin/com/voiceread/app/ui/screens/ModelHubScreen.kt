@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +60,7 @@ fun ModelHubScreen(
     onToggleMirror: (Boolean) -> Unit,
     onSelectTtsEngine: (String) -> Unit,
     onDownloadPack: (String) -> Unit,
+    onImportLocalPack: (String) -> Unit = {},
     onDeletePack: (String) -> Unit,
     onReleaseTtsMemory: () -> Unit,
     onClearAudioCache: () -> Unit,
@@ -214,7 +216,9 @@ fun ModelHubScreen(
                 pack = pack,
                 isActiveEngine = isActiveEngine,
                 onSelectEngine = { onSelectTtsEngine(pack.id) },
-                onDownload = { onDownloadPack(pack.id) },
+                onDownload = {
+                    if (pack.isLocalImportOnly) onImportLocalPack(pack.id) else onDownloadPack(pack.id)
+                },
                 onDelete = { onDeletePack(pack.id) }
             )
         }
@@ -345,9 +349,19 @@ private fun ModelPackCard(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.Download, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                Icon(
+                                    if (pack.isLocalImportOnly) Icons.Rounded.FolderOpen else Icons.Rounded.Download,
+                                    null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
                                 Spacer(Modifier.width(4.dp))
-                                Text("下载", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (pack.isLocalImportOnly) "导入 ZIP" else "下载",
+                                    color = Color.White,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     }

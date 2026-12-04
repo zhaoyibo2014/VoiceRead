@@ -15,6 +15,8 @@ import com.voiceread.app.data.BookCharacterEntity
 import com.voiceread.app.data.VoiceProfileEntity
 import com.voiceread.book.SentenceSplitter
 import com.voiceread.cast.ScriptLine
+import com.voiceread.tts.AudioDspPostProcessor
+import com.voiceread.tts.DspPreset
 import com.voiceread.tts.ITtsDaemon
 import com.voiceread.tts.ITtsStreamCallback
 import com.voiceread.tts.TtsDaemonService
@@ -47,6 +49,11 @@ data class PlaybackUiState(
     val currentCharacterColor: Long = 0xFF0A6655,
     val currentLineFromCache: Boolean = false,
     val languageOverride: String = "auto",
+    val playbackSpeed: Float = 1.0f,
+    val dspPresetId: String = DspPreset.WARM_GUARD.id,
+    /** -1 = 按剧本角色分配, 0 = 全书锁定清润女声(sid=0), 1 = 全书锁定温婉女声(sid=1) */
+    val customVoiceMode: Int = -1,
+    val activeSampleRate: Int = 24000,
     val statusHint: String = "",
     val ttsProcessAlive: Boolean = false,
     val isPrecaching: Boolean = false,
@@ -68,17 +75,17 @@ private sealed interface PlaybackPacket {
         val prebufferSamples: Int
     ) : PlaybackPacket
 
-    data class AudioChunk(val pcm24k: FloatArray) : PlaybackPacket
+    data class AudioChunk(val pcm: FloatArray, val sampleRate: Int) : PlaybackPacket
     data object LineEnded : PlaybackPacket
     data object ChapterDone : PlaybackPacket
 }
 
 /**
- * 多人有声剧高性能三档引擎 + 本地章节缓存播放总控：
- *  - 优先命中本地章节 WAV 缓存（< 2ms 零 CPU 秒播，不启动推理子进程）；
- *  - 缓存未命中时按所选档位调度「极速克隆引擎」或「Qwen3-TTS 0.6B/1.7B」，边播边自动原子落盘缓存；
- *  - 支持一键后台「缓存本章」，整章离线预合成后随时 0 耗电畅听；
- *  - 生产者与 AudioTrack 消费者完全解耦，配合自适应首句预缓冲（极速 0.6s / Qwen 3.5s）消除卡顿。
+ * 多人有声剧高性能四档引擎 + 原生采样率无损直通 + 广播级 DSP 润色 + 本地章节缓存播放总控：
+ *  - 专属定制离线引擎 (CUSTOM_VITS / MeloTTS FP32)：免参考音频直播，原生 44.1kHz 零重采样直通 AudioTrack，
+ *    短句切分（<=34字）+ 标点分级停顿 + 声学时长空间无损变速（0.8x~1.5x）+ 实时纯 Kotlin 因果 DSP 链；
+ *  - 极速克隆引擎（Matcha + Vocos + OpenVoice V2）与 Qwen3-TTS 0.6B/1.7B 完整保留兼容；
+ *  - 缓存键隔离「引擎档位 + 权重版本 + 语速档位 + 声线 + 文本」，实时切换 DSP 听感档位秒生效且不浪费缓存。
  */
 class TtsPlaybackController(
     private val context: Context,
@@ -89,24 +96,95 @@ class TtsPlaybackController(
 ) {
     companion object {
         private const val TAG = "VoiceReadPlayback"
-        private const val SAMPLE_RATE = 24000
-        private const val CACHE_PLAY_CHUNK_SAMPLES = 12000 // 0.5s
-        private const val PREBUFFER_FAST_SAMPLES = SAMPLE_RATE * 6 / 10   // 0.6s
-        private const val PREBUFFER_QWEN_SAMPLES = SAMPLE_RATE * 35 / 10  // 3.5s
+        private const val PREFS_NAME = "voiceread_playback_prefs"
+        private const val KEY_SPEED = "playback_speed"
+        private const val KEY_DSP_PRESET = "dsp_preset_id"
+        private const val KEY_CUSTOM_VOICE_MODE = "custom_voice_mode"
+        private const val DEFAULT_SAMPLE_RATE = 24000
+        private const val CUSTOM_VITS_ENGINE_TYPE = "melo_vits"
+        const val BUILTIN_CUSTOM_VOICE_ID = "builtin_custom_vits"
+        const val BUILTIN_CUSTOM_VOICE_SID0_ID = "builtin_custom_vits_sid0"
+        const val BUILTIN_CUSTOM_VOICE_SID1_ID = "builtin_custom_vits_sid1"
+        private const val BUILTIN_CUSTOM_VOICE_NAME = "清润女声 · 离线原声"
+        private const val BUILTIN_CUSTOM_VOICE_SID1_NAME = "温婉女声 · 离线原声"
+        private const val PREBUFFER_FAST_SEC = 0.6f
+        private const val PREBUFFER_QWEN_SEC = 3.5f
+
+        val BUILTIN_CUSTOM_VOICE_SID0 = VoiceProfileEntity(
+            id = BUILTIN_CUSTOM_VOICE_SID0_ID,
+            customName = BUILTIN_CUSTOM_VOICE_NAME,
+            gender = "FEMALE",
+            f0MedianHz = 0f,
+            isBuiltIn = true,
+            isNarratorPreferred = true,
+            sourceType = "BUILTIN",
+            dirPath = "",
+            cleanWavPath = "",
+            rawWavPath = ""
+        )
+
+        val BUILTIN_CUSTOM_VOICE_SID1 = VoiceProfileEntity(
+            id = BUILTIN_CUSTOM_VOICE_SID1_ID,
+            customName = BUILTIN_CUSTOM_VOICE_SID1_NAME,
+            gender = "FEMALE",
+            f0MedianHz = 0f,
+            isBuiltIn = true,
+            isNarratorPreferred = false,
+            sourceType = "BUILTIN",
+            dirPath = "",
+            cleanWavPath = "",
+            rawWavPath = ""
+        )
+
+        fun builtInBertVoices(): List<VoiceProfileEntity> =
+            listOf(BUILTIN_CUSTOM_VOICE_SID0, BUILTIN_CUSTOM_VOICE_SID1)
+
+        fun speakerIdForVoiceId(voiceId: String?): Int = when (voiceId) {
+            BUILTIN_CUSTOM_VOICE_SID1_ID -> 1
+            else -> 0
+        }
+
+        val SUPPORTED_SPEEDS = listOf(0.8f, 1.0f, 1.25f, 1.5f)
     }
 
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _state = MutableStateFlow(PlaybackUiState())
+    private val initialSpeed = prefs.getFloat(KEY_SPEED, 1.0f).coerceIn(0.65f, 1.80f)
+    private val initialDsp = DspPreset.fromId(prefs.getString(KEY_DSP_PRESET, DspPreset.WARM_GUARD.id))
+    private val initialCustomVoiceMode = prefs.getInt(KEY_CUSTOM_VOICE_MODE, -1).coerceIn(-1, 1)
+
+    private val _state = MutableStateFlow(
+        PlaybackUiState(
+            playbackSpeed = initialSpeed,
+            dspPresetId = initialDsp.id,
+            customVoiceMode = initialCustomVoiceMode
+        )
+    )
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+
+    private data class PlaybackSession(
+        val bookId: String,
+        val bookTitle: String,
+        val chapterIndex: Int,
+        val chapterTitle: String,
+        val scriptLines: List<ScriptLine>,
+        val characters: List<BookCharacterEntity>,
+        val voices: List<VoiceProfileEntity>,
+        val onChapterFinished: () -> Unit
+    )
 
     @Volatile private var daemon: ITtsDaemon? = null
     @Volatile private var fgsActive: Boolean = false
+    @Volatile private var lastSession: PlaybackSession? = null
     private var bindDeferred: CompletableDeferred<ITtsDaemon?>? = null
     private var playbackJob: Job? = null
     private var precacheJob: Job? = null
     private var prewarmJob: Job? = null
     private var audioTrack: AudioTrack? = null
+    private var audioTrackSampleRate: Int = 0
+
+    private val builtinCustomVoice = BUILTIN_CUSTOM_VOICE_SID0
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -137,17 +215,21 @@ class TtsPlaybackController(
         return withTimeoutOrNull(10_000L) { deferred.await() }
     }
 
-    private suspend fun loadActiveEngineOnDaemon(d: ITtsDaemon): Pair<Boolean, String> {
+    private suspend fun loadActiveEngineOnDaemon(d: ITtsDaemon): Triple<Boolean, String, Int> {
         val engineId = modelManager.resolveEffectiveTtsEngineId()
         var loadErrorDetail = ""
         val loaded = try {
-            if (engineId == ModelDownloadManager.PACK_TTS_FAST_CLONE) {
-                d.ensureFastModelLoaded(modelManager.fastModelDir().absolutePath)
-            } else {
-                d.ensureModelLoaded(
-                    modelManager.activeTalkerGgufFile().absolutePath,
-                    modelManager.activeCodecGgufFile().absolutePath
-                )
+            when (engineId) {
+                ModelDownloadManager.PACK_TTS_CUSTOM_VITS ->
+                    d.ensureCustomVitsLoaded(
+                        modelManager.customVitsModelDir().absolutePath,
+                        CUSTOM_VITS_ENGINE_TYPE
+                    )
+                else ->
+                    d.ensureModelLoaded(
+                        modelManager.activeTalkerGgufFile().absolutePath,
+                        modelManager.activeCodecGgufFile().absolutePath
+                    )
             }
         } catch (_: DeadObjectException) {
             daemon = null
@@ -157,22 +239,27 @@ class TtsPlaybackController(
             loadErrorDetail = t.message?.take(80).orEmpty()
             false
         }
-        if (loaded) return true to ""
+        if (loaded) {
+            val sr = runCatching { d.activeSampleRate }.getOrDefault(DEFAULT_SAMPLE_RATE)
+                .takeIf { it in 8000..96000 } ?: DEFAULT_SAMPLE_RATE
+            _state.value = _state.value.copy(activeSampleRate = sr)
+            return Triple(true, "", sr)
+        }
 
         val nativeErr = if (loadErrorDetail.isBlank()) {
             runCatching { d.lastError }.getOrDefault("")
         } else ""
         val reason = loadErrorDetail.ifBlank { nativeErr.take(80) }
         val hint = when {
-            engineId == ModelDownloadManager.PACK_TTS_FAST_CLONE && !modelManager.isFastCloneReady() ->
-                "极速克隆模型文件缺失，请前往「模型」页重新下载"
-            engineId != ModelDownloadManager.PACK_TTS_FAST_CLONE &&
+            engineId == ModelDownloadManager.PACK_TTS_CUSTOM_VITS && !modelManager.isCustomVitsReady() ->
+                "专属定制模型文件缺失，请前往「模型」页导入模型包"
+            engineId != ModelDownloadManager.PACK_TTS_CUSTOM_VITS &&
                 (!modelManager.activeTalkerGgufFile().isFile || !modelManager.activeCodecGgufFile().isFile) ->
                 "本地模型文件缺失，请前往「模型」页重新下载"
             reason.isNotBlank() -> "本地引擎加载失败：$reason"
             else -> "本地引擎加载失败，请稍后重试或切换模型"
         }
-        return false to hint
+        return Triple(false, hint, DEFAULT_SAMPLE_RATE)
     }
 
     /**
@@ -191,7 +278,134 @@ class TtsPlaybackController(
         _state.value = _state.value.copy(languageOverride = lang)
     }
 
-    /** 计算指定章节在当前引擎档位与配音方案下已缓存的句数 */
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.65f, 1.80f)
+        val changed = kotlin.math.abs(_state.value.playbackSpeed - clamped) > 0.005f
+        prefs.edit().putFloat(KEY_SPEED, clamped).apply()
+        _state.value = _state.value.copy(playbackSpeed = clamped)
+        if (changed && _state.value.isPlaying) {
+            hotRestartCurrentLine()
+        }
+    }
+
+    fun setDspPreset(presetId: String) {
+        val preset = DspPreset.fromId(presetId)
+        val changed = _state.value.dspPresetId != preset.id
+        prefs.edit().putString(KEY_DSP_PRESET, preset.id).apply()
+        _state.value = _state.value.copy(dspPresetId = preset.id)
+        if (changed && _state.value.isPlaying) {
+            hotRestartCurrentLine()
+        }
+    }
+
+    /**
+     * 切换离线精调原声模式（-1=按角色剧本分声，0=全书用清润女声 sid=0，1=全书用温婉女声 sid=1），
+     * 播放中切换立即热重启当前句生效。
+     */
+    fun setCustomVoiceMode(mode: Int) {
+        val clamped = mode.coerceIn(-1, 1)
+        val changed = _state.value.customVoiceMode != clamped
+        prefs.edit().putInt(KEY_CUSTOM_VOICE_MODE, clamped).apply()
+        _state.value = _state.value.copy(customVoiceMode = clamped)
+        if (changed && _state.value.isPlaying) {
+            hotRestartCurrentLine()
+        }
+    }
+
+    fun resumeLastPlayback(): Boolean {
+        val session = lastSession ?: return false
+        val startOrder = _state.value.currentLineOrder.coerceAtLeast(0)
+        startChapterPlayback(
+            bookId = session.bookId,
+            bookTitle = session.bookTitle,
+            chapterIndex = session.chapterIndex,
+            chapterTitle = session.chapterTitle,
+            scriptLines = session.scriptLines,
+            startFromOrder = startOrder,
+            characters = session.characters,
+            voices = session.voices,
+            onChapterFinished = session.onChapterFinished
+        )
+        return true
+    }
+
+    fun togglePlayPause() {
+        if (_state.value.isPlaying) {
+            stopPlaybackOnly()
+        } else {
+            resumeLastPlayback()
+        }
+    }
+
+    /**
+     * 播放中切换语速或 DSP 听感风格时，自动清空旧队列并从当前句无缝热重播，无需用户手动暂停重启。
+     */
+    private fun hotRestartCurrentLine() {
+        val session = lastSession ?: return
+        val resumeOrder = _state.value.currentLineOrder.coerceAtLeast(0)
+        startChapterPlayback(
+            bookId = session.bookId,
+            bookTitle = session.bookTitle,
+            chapterIndex = session.chapterIndex,
+            chapterTitle = session.chapterTitle,
+            scriptLines = session.scriptLines,
+            startFromOrder = resumeOrder,
+            characters = session.characters,
+            voices = session.voices,
+            onChapterFinished = session.onChapterFinished
+        )
+    }
+
+    private fun currentDspPreset(): DspPreset = DspPreset.fromId(_state.value.dspPresetId)
+
+    private fun resolveVoiceForLine(
+        isCustomVits: Boolean,
+        charEntity: BookCharacterEntity?,
+        voiceMap: Map<String, VoiceProfileEntity>,
+        fallbackVoice: VoiceProfileEntity?
+    ): VoiceProfileEntity? {
+        if (isCustomVits) {
+            return when (_state.value.customVoiceMode) {
+                0 -> BUILTIN_CUSTOM_VOICE_SID0
+                1 -> BUILTIN_CUSTOM_VOICE_SID1
+                else -> when (charEntity?.assignedVoiceId) {
+                    BUILTIN_CUSTOM_VOICE_SID1_ID -> BUILTIN_CUSTOM_VOICE_SID1
+                    BUILTIN_CUSTOM_VOICE_SID0_ID, BUILTIN_CUSTOM_VOICE_ID -> BUILTIN_CUSTOM_VOICE_SID0
+                    else -> BUILTIN_CUSTOM_VOICE_SID0
+                }
+            }
+        }
+        val assigned = charEntity?.assignedVoiceId?.let { voiceMap[it] }
+            ?.takeIf { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
+        return assigned ?: fallbackVoice
+    }
+
+    private fun buildLineKey(
+        bookId: String,
+        chapterIndex: Int,
+        tierTag: String,
+        modelVersion: String,
+        speedBucket: String,
+        voiceId: String,
+        line: ScriptLine,
+        langOverride: String
+    ): LineAudioKey {
+        val lang = langOverride.takeIf { it != "auto" } ?: line.detectedLang
+        return LineAudioKey(
+            bookId = bookId,
+            chapterIndex = chapterIndex,
+            tierTag = tierTag,
+            voiceId = voiceId,
+            lineOrder = line.lineOrder,
+            text = line.text,
+            lang = lang,
+            modelVersion = modelVersion,
+            speedBucket = speedBucket,
+            speakerId = speakerIdForVoiceId(voiceId)
+        )
+    }
+
+    /** 计算指定章节在当前引擎档位、模型版本、语速与配音方案下已缓存的句数 */
     fun buildChapterCacheKeys(
         bookId: String,
         chapterIndex: Int,
@@ -199,27 +413,26 @@ class TtsPlaybackController(
         characters: List<BookCharacterEntity>,
         voices: List<VoiceProfileEntity>
     ): List<LineAudioKey> {
+        val engineId = modelManager.resolveEffectiveTtsEngineId()
+        val isCustomVits = engineId == ModelDownloadManager.PACK_TTS_CUSTOM_VITS
         val voiceMap = voices.associateBy { it.id }
         val charMap = characters.associateBy { it.characterId }
-        val fallbackVoice = voices.firstOrNull { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
-            ?: return emptyList()
+        val fallbackVoice = if (isCustomVits) {
+            builtinCustomVoice
+        } else {
+            voices.firstOrNull { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
+                ?: return emptyList()
+        }
         val tierTag = modelManager.activeTtsTierTag()
+        val modelVersion = modelManager.activeModelVersionTag()
+        val speedBucket = ChapterAudioCacheManager.formatSpeedBucket(
+            if (isCustomVits) _state.value.playbackSpeed else 1.0f
+        )
         val langOverride = _state.value.languageOverride
         return scriptLines.map { line ->
-            val charEntity = charMap[line.characterId]
-            val assigned = charEntity?.assignedVoiceId?.let { voiceMap[it] }
-                ?.takeIf { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
+            val assigned = resolveVoiceForLine(isCustomVits, charMap[line.characterId], voiceMap, fallbackVoice)
                 ?: fallbackVoice
-            val lang = langOverride.takeIf { it != "auto" } ?: line.detectedLang
-            LineAudioKey(
-                bookId = bookId,
-                chapterIndex = chapterIndex,
-                tierTag = tierTag,
-                voiceId = assigned.id,
-                lineOrder = line.lineOrder,
-                text = line.text,
-                lang = lang
-            )
+            buildLineKey(bookId, chapterIndex, tierTag, modelVersion, speedBucket, assigned.id, line, langOverride)
         }
     }
 
@@ -237,9 +450,15 @@ class TtsPlaybackController(
         cancelPrecacheInternal(stopFgs = false)
         stopPlaybackInternal(stopFgs = false)
 
+        val engineId = modelManager.resolveEffectiveTtsEngineId()
+        val isCustomVits = engineId == ModelDownloadManager.PACK_TTS_CUSTOM_VITS
         val voiceMap = voices.associateBy { it.id }
         val charMap = characters.associateBy { it.characterId }
-        val fallbackVoice = voices.firstOrNull { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
+        val fallbackVoice = if (isCustomVits) {
+            builtinCustomVoice
+        } else {
+            voices.firstOrNull { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
+        }
         if (fallbackVoice == null) {
             stopPlaybackFgs()
             _state.value = _state.value.copy(
@@ -251,29 +470,43 @@ class TtsPlaybackController(
 
         val startIdx = scriptLines.indexOfFirst { it.lineOrder >= startFromOrder }.coerceAtLeast(0)
         val tierTag = modelManager.activeTtsTierTag()
+        val modelVersion = modelManager.activeModelVersionTag()
+        val speedSnapshot = if (isCustomVits) _state.value.playbackSpeed else 1.0f
+        val speedBucket = ChapterAudioCacheManager.formatSpeedBucket(speedSnapshot)
         val engineReady = modelManager.isTtsCoreReady()
 
-        // 检查起始句是否已有离线缓存：若无模型且起始句也未缓存，直接给出下载引导
         val firstLine = scriptLines.getOrNull(startIdx)
         val firstCached = if (firstLine != null) {
-            val assigned = charMap[firstLine.characterId]?.assignedVoiceId?.let { voiceMap[it] }
-                ?.takeIf { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
+            val assigned = resolveVoiceForLine(isCustomVits, charMap[firstLine.characterId], voiceMap, fallbackVoice)
                 ?: fallbackVoice
-            val lang = _state.value.languageOverride.takeIf { it != "auto" } ?: firstLine.detectedLang
-            audioCache.isCached(LineAudioKey(bookId, chapterIndex, tierTag, assigned.id, firstLine.lineOrder, firstLine.text, lang))
+            val key = buildLineKey(
+                bookId, chapterIndex, tierTag, modelVersion, speedBucket,
+                assigned.id, firstLine, _state.value.languageOverride
+            )
+            audioCache.isCached(key)
         } else false
 
         if (!engineReady && !firstCached) {
             stopPlaybackFgs()
             _state.value = _state.value.copy(
                 isPlaying = false,
-                statusHint = "请先在「模型」页下载极速克隆或 Qwen3-TTS 离线语音引擎"
+                statusHint = "请先在「模型」页导入专属定制引擎或下载离线语音引擎"
             )
             return
         }
 
-        // 升格 :tts 为 mediaPlayback 前台服务，保障锁屏听书与大核满血调度
+        lastSession = PlaybackSession(
+            bookId = bookId,
+            bookTitle = bookTitle,
+            chapterIndex = chapterIndex,
+            chapterTitle = chapterTitle,
+            scriptLines = scriptLines,
+            characters = characters,
+            voices = voices,
+            onChapterFinished = onChapterFinished
+        )
         startPlaybackFgs(bookTitle)
+        ensurePersistentPlaybackBarRunning()
 
         playbackJob = scope.launch {
             _state.value = _state.value.copy(
@@ -288,11 +521,12 @@ class TtsPlaybackController(
 
             var activeDaemon: ITtsDaemon? = null
             var engineLoaded = false
+            var activeSr = if (isCustomVits) 44100 else DEFAULT_SAMPLE_RATE
 
             suspend fun ensureEngineReadyForSynthesis(): ITtsDaemon? {
                 if (engineLoaded && activeDaemon != null) return activeDaemon
                 if (!modelManager.isTtsCoreReady()) {
-                    _state.value = _state.value.copy(statusHint = "后续句子未缓存，请前往「模型」页下载语音引擎")
+                    _state.value = _state.value.copy(statusHint = "后续句子未缓存，请前往「模型」页准备语音引擎")
                     return null
                 }
                 val d = ensureDaemonBound()
@@ -300,22 +534,21 @@ class TtsPlaybackController(
                     _state.value = _state.value.copy(statusHint = "无法连接本地语音引擎")
                     return null
                 }
-                val (ok, errHint) = loadActiveEngineOnDaemon(d)
+                val (ok, errHint, loadedSr) = loadActiveEngineOnDaemon(d)
                 if (!ok) {
                     _state.value = _state.value.copy(statusHint = errHint)
                     return null
                 }
                 activeDaemon = d
+                activeSr = loadedSr
                 engineLoaded = true
                 return d
             }
 
-            // 约 40~60 秒有界异步预加载队列：生产者持续超前算下一句，消费者零卡顿连续出声
             val packetQueue = Channel<PlaybackPacket>(capacity = 96)
 
             val consumerJob = launch(Dispatchers.IO) {
-                ensureAudioTrackStarted()
-                val pendingPrebuf = ArrayList<FloatArray>(16)
+                val pendingPrebuf = ArrayList<PlaybackPacket.AudioChunk>(16)
                 var prebufSamples = 0
                 var prebufTarget = 0
                 var isPrebuffering = false
@@ -336,16 +569,21 @@ class TtsPlaybackController(
                     launch { onProgressUpdated(bookId, chapterIndex, meta.lineOrder) }
                 }
 
+                fun writeAudioChunkBlocking(chunk: PlaybackPacket.AudioChunk) {
+                    ensureAudioTrackStarted(chunk.sampleRate)
+                    val track = audioTrack ?: return
+                    track.write(chunk.pcm, 0, chunk.pcm.size, AudioTrack.WRITE_BLOCKING)
+                }
+
                 fun flushPrebuffer() {
                     if (pendingPrebuf.isEmpty()) {
                         isPrebuffering = false
                         return
                     }
                     activeLineMeta?.let { applyLineMeta(it) }
-                    val track = audioTrack ?: return
                     for (buf in pendingPrebuf) {
                         if (!isActive) return
-                        track.write(buf, 0, buf.size, AudioTrack.WRITE_BLOCKING)
+                        writeAudioChunkBlocking(buf)
                     }
                     pendingPrebuf.clear()
                     prebufSamples = 0
@@ -385,14 +623,13 @@ class TtsPlaybackController(
 
                         is PlaybackPacket.AudioChunk -> {
                             if (isPrebuffering) {
-                                pendingPrebuf.add(pkt.pcm24k)
-                                prebufSamples += pkt.pcm24k.size
+                                pendingPrebuf.add(pkt)
+                                prebufSamples += pkt.pcm.size
                                 if (prebufSamples >= prebufTarget) {
                                     flushPrebuffer()
                                 }
                             } else {
-                                val track = audioTrack ?: break
-                                track.write(pkt.pcm24k, 0, pkt.pcm24k.size, AudioTrack.WRITE_BLOCKING)
+                                writeAudioChunkBlocking(pkt)
                             }
                         }
 
@@ -410,31 +647,38 @@ class TtsPlaybackController(
                 }
             }
 
-            // 生产者协程：优先读本地 WAV 缓存，未命中则全速合成并自动原子落盘
             var finishedNormally = true
-            val prebufTargetSamples = if (tierTag == "fast") PREBUFFER_FAST_SAMPLES else PREBUFFER_QWEN_SAMPLES
             try {
                 for (i in startIdx until scriptLines.size) {
                     if (!isActive) break
                     val line = scriptLines[i]
+                    val nextLine = scriptLines.getOrNull(i + 1)
+                    val isParagraphEnd = nextLine == null || nextLine.paragraphIndex != line.paragraphIndex
                     val charEntity = charMap[line.characterId]
-                    val assigned = charEntity?.assignedVoiceId?.let { voiceMap[it] }
-                        ?.takeIf { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
+                    val assigned = resolveVoiceForLine(isCustomVits, charEntity, voiceMap, fallbackVoice)
                         ?: fallbackVoice
-                    val lang = _state.value.languageOverride.takeIf { it != "auto" } ?: line.detectedLang
-                    val cacheKey = LineAudioKey(
+                    val curSpeed = if (isCustomVits) _state.value.playbackSpeed else 1.0f
+                    val curSpeedBucket = ChapterAudioCacheManager.formatSpeedBucket(curSpeed)
+                    val cacheKey = buildLineKey(
                         bookId = bookId,
                         chapterIndex = chapterIndex,
                         tierTag = tierTag,
+                        modelVersion = modelVersion,
+                        speedBucket = curSpeedBucket,
                         voiceId = assigned.id,
-                        lineOrder = line.lineOrder,
-                        text = line.text,
-                        lang = lang
+                        line = line,
+                        langOverride = _state.value.languageOverride
                     )
 
-                    val cachedPcm = audioCache.readLinePcm(cacheKey)
-                    if (cachedPcm != null && cachedPcm.isNotEmpty()) {
-                        Log.i(TAG, "[AudioCache] HIT ch=$chapterIndex line=${line.lineOrder} tier=$tierTag samples=${cachedPcm.size}")
+                    val cached = audioCache.readLineAudio(cacheKey)
+                    if (cached != null && cached.pcm.isNotEmpty()) {
+                        Log.i(
+                            TAG,
+                            "[AudioCache] HIT ch=$chapterIndex line=${line.lineOrder} tier=$tierTag " +
+                                "sr=${cached.sampleRate} samples=${cached.pcm.size}"
+                        )
+                        _state.value = _state.value.copy(activeSampleRate = cached.sampleRate)
+                        val processed = applyPlaybackDspIfNeeded(cached.pcm, cached.sampleRate, isCustomVits)
                         packetQueue.send(
                             PlaybackPacket.LineStarted(
                                 lineOrder = line.lineOrder,
@@ -447,17 +691,11 @@ class TtsPlaybackController(
                                 prebufferSamples = 0
                             )
                         )
-                        var off = 0
-                        while (off < cachedPcm.size && isActive) {
-                            val end = minOf(off + CACHE_PLAY_CHUNK_SAMPLES, cachedPcm.size)
-                            packetQueue.send(PlaybackPacket.AudioChunk(cachedPcm.copyOfRange(off, end)))
-                            off = end
-                        }
+                        sendPcmInChunks(packetQueue, processed, cached.sampleRate)
                         packetQueue.send(PlaybackPacket.LineEnded)
                         continue
                     }
 
-                    // 缓存未命中 -> 按需加载 :tts 引擎并合成
                     val d = ensureEngineReadyForSynthesis()
                     if (d == null) {
                         finishedNormally = false
@@ -465,12 +703,68 @@ class TtsPlaybackController(
                     }
                     _state.value = _state.value.copy(isSynthesizing = true)
 
+                    if (isCustomVits) {
+                        packetQueue.send(
+                            PlaybackPacket.LineStarted(
+                                lineOrder = line.lineOrder,
+                                text = line.text,
+                                characterId = line.characterId,
+                                characterName = line.characterName,
+                                voiceName = assigned.customName,
+                                colorHex = charEntity?.colorHex ?: 0xFF0A6655,
+                                fromCache = false,
+                                prebufferSamples = 0
+                            )
+                        )
+                        val synthRes = synthesizeCustomVitsLine(
+                            d = d,
+                            line = line,
+                            isParagraphEnd = isParagraphEnd,
+                            speed = curSpeed,
+                            speakerId = speakerIdForVoiceId(assigned.id),
+                            sampleRate = activeSr,
+                            isJobActive = { isActive }
+                        )
+                        val (status, errMsg, rawLinePcm) = synthRes
+                        if (!isActive || status == -5) {
+                            finishedNormally = false
+                            break
+                        }
+                        if (status == 0 && rawLinePcm.isNotEmpty()) {
+                            audioCache.writeLinePcm(cacheKey, rawLinePcm, activeSr)
+                            val processed = AudioDspPostProcessor.process(
+                                pcm = rawLinePcm,
+                                sampleRate = activeSr,
+                                preset = currentDspPreset()
+                            )
+                            sendPcmInChunks(packetQueue, processed, activeSr)
+                        } else if (status != 0) {
+                            if (status == -4) {
+                                daemon = null
+                                activeDaemon = null
+                                engineLoaded = false
+                            }
+                            if (errMsg.isNotBlank()) {
+                                _state.value = _state.value.copy(statusHint = "朗读中断：$errMsg")
+                            }
+                            if (status == -4) {
+                                finishedNormally = false
+                                break
+                            }
+                        }
+                        packetQueue.send(PlaybackPacket.LineEnded)
+                        continue
+                    }
+
+                    // FAST_CLONE / QWEN 既有路径（零回退）
                     val (spkPath, codesPath) = ensureVoiceEmbeddingReady(
                         d = d,
                         assigned = assigned,
                         tierTag = tierTag,
                         showHint = (i == startIdx)
                     )
+                    val prebufSec = if (tierTag == "fast") PREBUFFER_FAST_SEC else PREBUFFER_QWEN_SEC
+                    val prebufTargetSamples = (activeSr * prebufSec).toInt()
 
                     packetQueue.send(
                         PlaybackPacket.LineStarted(
@@ -493,7 +787,7 @@ class TtsPlaybackController(
                     try {
                         d.synthesizeStream(
                             line.text,
-                            lang,
+                            cacheKey.lang,
                             spkPath,
                             codesPath,
                             assigned.refText,
@@ -505,12 +799,11 @@ class TtsPlaybackController(
                                     if (!isActive) return false
                                     val copy = pcm24k.copyOf()
                                     lineAccum.add(copy)
-                                    val res = packetQueue.trySend(PlaybackPacket.AudioChunk(copy))
+                                    val pkt = PlaybackPacket.AudioChunk(copy, activeSr)
+                                    val res = packetQueue.trySend(pkt)
                                     if (res.isSuccess) return isActive
                                     val sent = runCatching {
-                                        kotlinx.coroutines.runBlocking {
-                                            packetQueue.send(PlaybackPacket.AudioChunk(copy))
-                                        }
+                                        kotlinx.coroutines.runBlocking { packetQueue.send(pkt) }
                                         true
                                     }.getOrDefault(false)
                                     return sent && isActive
@@ -535,7 +828,7 @@ class TtsPlaybackController(
                         break
                     }
                     if (status == 0 && lineAccum.isNotEmpty()) {
-                        audioCache.writeLinePcm(cacheKey, concatFloatArrays(lineAccum))
+                        audioCache.writeLinePcm(cacheKey, concatFloatArrays(lineAccum), activeSr)
                     } else if (status != 0) {
                         if (errMsg.isNotBlank()) {
                             _state.value = _state.value.copy(statusHint = "朗读中断：$errMsg")
@@ -574,7 +867,7 @@ class TtsPlaybackController(
     }
 
     /**
-     * 后台一键「缓存本章」：逐句预合成整章音频到本地 WAV 缓存，完成后 0 CPU / 0 耗电秒播。
+     * 后台一键「缓存本章」：逐句预合成整章音频到本地 WAV 缓存（保留原生采样率），完成后 0 CPU / 0 耗电秒播。
      */
     fun startChapterPrecache(
         bookId: String,
@@ -586,12 +879,18 @@ class TtsPlaybackController(
     ) {
         if (scriptLines.isEmpty()) return
         if (!modelManager.isTtsCoreReady()) {
-            _state.value = _state.value.copy(statusHint = "请先在「模型」页下载离线语音引擎")
+            _state.value = _state.value.copy(statusHint = "请先在「模型」页导入或下载离线语音引擎")
             return
         }
+        val engineId = modelManager.resolveEffectiveTtsEngineId()
+        val isCustomVits = engineId == ModelDownloadManager.PACK_TTS_CUSTOM_VITS
         val voiceMap = voices.associateBy { it.id }
         val charMap = characters.associateBy { it.characterId }
-        val fallbackVoice = voices.firstOrNull { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
+        val fallbackVoice = if (isCustomVits) {
+            builtinCustomVoice
+        } else {
+            voices.firstOrNull { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
+        }
         if (fallbackVoice == null) {
             _state.value = _state.value.copy(statusHint = "请先在「声线」页采集或导入一条声线")
             return
@@ -601,6 +900,9 @@ class TtsPlaybackController(
         cancelPrecacheInternal(stopFgs = false)
 
         val tierTag = modelManager.activeTtsTierTag()
+        val modelVersion = modelManager.activeModelVersionTag()
+        val speedSnapshot = if (isCustomVits) _state.value.playbackSpeed else 1.0f
+        val speedBucket = ChapterAudioCacheManager.formatSpeedBucket(speedSnapshot)
         val langOverride = _state.value.languageOverride
         val total = scriptLines.size
 
@@ -608,11 +910,9 @@ class TtsPlaybackController(
 
         precacheJob = scope.launch {
             val keys = scriptLines.map { line ->
-                val assigned = charMap[line.characterId]?.assignedVoiceId?.let { voiceMap[it] }
-                    ?.takeIf { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
+                val assigned = resolveVoiceForLine(isCustomVits, charMap[line.characterId], voiceMap, fallbackVoice)
                     ?: fallbackVoice
-                val lang = langOverride.takeIf { it != "auto" } ?: line.detectedLang
-                LineAudioKey(bookId, chapterIndex, tierTag, assigned.id, line.lineOrder, line.text, lang) to assigned
+                buildLineKey(bookId, chapterIndex, tierTag, modelVersion, speedBucket, assigned.id, line, langOverride) to assigned
             }
 
             var done = keys.count { (k, _) -> audioCache.isCached(k) }
@@ -644,7 +944,7 @@ class TtsPlaybackController(
                 _state.value = _state.value.copy(isPrecaching = false, statusHint = "无法连接本地语音引擎")
                 return@launch
             }
-            val (ok, errHint) = loadActiveEngineOnDaemon(d)
+            val (ok, errHint, activeSr) = loadActiveEngineOnDaemon(d)
             if (!ok) {
                 stopPlaybackFgs()
                 _state.value = _state.value.copy(isPrecaching = false, statusHint = errHint)
@@ -658,8 +958,40 @@ class TtsPlaybackController(
                     break
                 }
                 val line = scriptLines[idx]
+                val nextLine = scriptLines.getOrNull(idx + 1)
+                val isParagraphEnd = nextLine == null || nextLine.paragraphIndex != line.paragraphIndex
                 val (key, assigned) = keys[idx]
                 if (audioCache.isCached(key)) continue
+
+                if (isCustomVits) {
+                    val (status, errMsg, rawLinePcm) = synthesizeCustomVitsLine(
+                        d = d,
+                        line = line,
+                        isParagraphEnd = isParagraphEnd,
+                        speed = speedSnapshot,
+                        speakerId = speakerIdForVoiceId(assigned.id),
+                        sampleRate = activeSr,
+                        isJobActive = { isActive }
+                    )
+                    if (!isActive || status == -5) {
+                        aborted = true
+                        break
+                    }
+                    if (status == 0 && rawLinePcm.isNotEmpty()) {
+                        audioCache.writeLinePcm(key, rawLinePcm, activeSr)
+                        done++
+                        _state.value = _state.value.copy(
+                            precacheDone = done,
+                            statusHint = "正在缓存本章（$done/$total）…"
+                        )
+                    } else if (status == -4) {
+                        daemon = null
+                        aborted = true
+                        _state.value = _state.value.copy(statusHint = "缓存中断：$errMsg")
+                        break
+                    }
+                    continue
+                }
 
                 val (spkPath, codesPath) = ensureVoiceEmbeddingReady(
                     d = d,
@@ -707,7 +1039,7 @@ class TtsPlaybackController(
                     break
                 }
                 if (status == 0 && chunks.isNotEmpty()) {
-                    audioCache.writeLinePcm(key, concatFloatArrays(chunks))
+                    audioCache.writeLinePcm(key, concatFloatArrays(chunks), activeSr)
                     done++
                     _state.value = _state.value.copy(
                         precacheDone = done,
@@ -728,6 +1060,99 @@ class TtsPlaybackController(
                     statusHint = if (aborted) "已暂停缓存（已保存 $done/$total 句）" else "本章缓存完成（$done/$total 句），现可零耗电秒播"
                 )
             }
+        }
+    }
+
+    /**
+     * 单阶段定制 VITS 行合成：中文有声书规整 + 34 字短句切分 + 声学级变速 + 标点分级纯零停顿拼接。
+     */
+    private suspend fun synthesizeCustomVitsLine(
+        d: ITtsDaemon,
+        line: ScriptLine,
+        isParagraphEnd: Boolean,
+        speed: Float,
+        speakerId: Int,
+        sampleRate: Int,
+        isJobActive: () -> Boolean
+    ): Triple<Int, String, FloatArray> {
+        val splitChunks = SentenceSplitter.splitForCustomVitsWithPauses(
+            text = line.text,
+            maxChars = SentenceSplitter.MAX_CHARS_CUSTOM_VITS,
+            isParagraphEnd = isParagraphEnd,
+            isDialogueEnd = line.isDialogue
+        )
+        if (splitChunks.isEmpty()) {
+            return Triple(0, "", FloatArray(0))
+        }
+
+        val assembled = ArrayList<FloatArray>(splitChunks.size * 2)
+        for (chunk in splitChunks) {
+            if (!isJobActive()) return Triple(-5, "", FloatArray(0))
+            val subPieces = ArrayList<FloatArray>(8)
+            val done = CompletableDeferred<Pair<Int, String>>()
+            try {
+                d.synthesizeStreamWithSpeedAndSpeaker(
+                    chunk.text,
+                    "chinese",
+                    "",
+                    "",
+                    "",
+                    "",
+                    0,
+                    1.0f,
+                    speed,
+                    speakerId,
+                    object : ITtsStreamCallback.Stub() {
+                        override fun onPcmChunk(pcm: FloatArray): Boolean {
+                            if (!isJobActive()) return false
+                            subPieces.add(pcm.copyOf())
+                            return isJobActive()
+                        }
+
+                        override fun onComplete(statusCode: Int, errorMessage: String?) {
+                            done.complete(statusCode to errorMessage.orEmpty())
+                        }
+                    }
+                )
+            } catch (_: DeadObjectException) {
+                done.complete(-4 to "本地语音引擎意外中断，请重试")
+            } catch (t: Throwable) {
+                done.complete(-3 to (t.message ?: "合成异常"))
+            }
+            val (status, errMsg) = done.await()
+            if (status != 0) return Triple(status, errMsg, FloatArray(0))
+            if (subPieces.isNotEmpty()) {
+                assembled.addAll(subPieces)
+                val pauseSamples = ((sampleRate.toLong() * chunk.pauseAfterMs) / 1000L).toInt().coerceAtLeast(0)
+                if (pauseSamples > 0) {
+                    assembled.add(FloatArray(pauseSamples))
+                }
+            }
+        }
+        return Triple(0, "", concatFloatArrays(assembled))
+    }
+
+    private fun applyPlaybackDspIfNeeded(
+        pcm: FloatArray,
+        sampleRate: Int,
+        isCustomVits: Boolean
+    ): FloatArray {
+        val preset = currentDspPreset()
+        if (!isCustomVits && preset == DspPreset.RAW_BYPASS) return pcm
+        return AudioDspPostProcessor.process(pcm = pcm, sampleRate = sampleRate, preset = preset)
+    }
+
+    private suspend fun sendPcmInChunks(
+        queue: Channel<PlaybackPacket>,
+        pcm: FloatArray,
+        sampleRate: Int
+    ) {
+        val step = (sampleRate / 2).coerceAtLeast(4096)
+        var off = 0
+        while (off < pcm.size) {
+            val end = minOf(off + step, pcm.size)
+            queue.send(PlaybackPacket.AudioChunk(pcm.copyOfRange(off, end), sampleRate))
+            off = end
         }
     }
 
@@ -755,6 +1180,7 @@ class TtsPlaybackController(
         tierTag: String,
         showHint: Boolean
     ): Pair<String, String> {
+        if (tierTag == "custom_vits") return "" to ""
         val tierSpkFile = if (tierTag == "fast") {
             File(assigned.dirPath, "openvoice_se.bin")
         } else {
@@ -813,12 +1239,7 @@ class TtsPlaybackController(
         playbackJob?.cancel()
         playbackJob = null
         runCatching { daemon?.cancelCurrent() }
-        runCatching {
-            audioTrack?.pause()
-            audioTrack?.flush()
-            audioTrack?.release()
-        }
-        audioTrack = null
+        releaseAudioTrack()
         if (stopFgs) {
             stopPlaybackFgs()
         }
@@ -854,6 +1275,17 @@ class TtsPlaybackController(
         }
     }
 
+    private fun ensurePersistentPlaybackBarRunning() {
+        runCatching {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, PlaybackStatusBarService::class.java).apply {
+                    action = PlaybackStatusBarService.ACTION_ENSURE_ACTIVE
+                }
+            )
+        }
+    }
+
     private fun stopPlaybackFgs() {
         if (!fgsActive) return
         fgsActive = false
@@ -864,10 +1296,25 @@ class TtsPlaybackController(
         }
     }
 
-    private fun ensureAudioTrackStarted() {
-        if (audioTrack != null) return
+    private fun releaseAudioTrack() {
+        runCatching {
+            audioTrack?.pause()
+            audioTrack?.flush()
+            audioTrack?.release()
+        }
+        audioTrack = null
+        audioTrackSampleRate = 0
+    }
+
+    /**
+     * 原生采样率自适应 AudioTrack：24kHz 与 44.1kHz 自动无损直通，切换采样率时平滑重建。
+     */
+    private fun ensureAudioTrackStarted(sampleRate: Int) {
+        val safeSr = sampleRate.takeIf { it in 8000..96000 } ?: DEFAULT_SAMPLE_RATE
+        if (audioTrack != null && audioTrackSampleRate == safeSr) return
+        releaseAudioTrack()
         val minBuf = AudioTrack.getMinBufferSize(
-            SAMPLE_RATE,
+            safeSr,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_FLOAT
         )
@@ -880,14 +1327,16 @@ class TtsPlaybackController(
             )
             .setAudioFormat(
                 AudioFormat.Builder()
-                    .setSampleRate(SAMPLE_RATE)
+                    .setSampleRate(safeSr)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                     .build()
             )
-            .setBufferSizeInBytes(maxOf(minBuf * 4, SAMPLE_RATE * 4 * 2))
+            .setBufferSizeInBytes(maxOf(minBuf * 4, safeSr * 4 * 2))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
             .apply { play() }
+        audioTrackSampleRate = safeSr
+        Log.i(TAG, "Started native AudioTrack at ${safeSr}Hz (zero resampling)")
     }
 }

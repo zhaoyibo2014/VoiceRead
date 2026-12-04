@@ -48,7 +48,8 @@ Download only the tier(s) you need inside the in-app **Model Hub** (with HTTP Ra
 
 | Engine Tier | Stack | Pack Size | Typical Speed (Snapdragon 8 Gen 3) | Best For |
 |---|---|---|---|---|
-| **Fast Clone (Daily Default)** | `Matcha-TTS (3-step)` + `Vocos 22kHz` + `OpenVoice V2 (ONNX XNNPACK)` | ~263 MB | **RTF ~0.48–0.51** (~2× real-time), `57 ms` voice clone | Smooth daily long-form listening, low heat, instant response |
+| **Custom Fine-Tuned True-BERT (44.1 kHz)** | `10-Layer Pruned mBERT (INT8)` + `Multi-Speaker MeloTTS VITS (FP32)` + pure-Kotlin C0 G2P | ~321 MB | **RTF ~0.48–0.56** (~2× real-time), `7–14 ms` BERT, **0 ms speaker switch**, `623 MB` PSS | Studio-clean zero-metallic 44.1 kHz daily audiobook listening with context-aware prosody & instant multi-speaker switching |
+| **Fast Clone (Zero-Shot)** | `Matcha-TTS (3-step)` + `Vocos 22kHz` + `OpenVoice V2 (ONNX XNNPACK)` | ~263 MB | **RTF ~0.48–0.51** (~2× real-time), `57 ms` voice clone | Instant zero-shot cloning from any short voice clip |
 | **0.6B Light Studio** | `Qwen3-TTS-0.6B-Base (Q4_K_M)` via custom `qwentts.cpp` + `ggml` | ~884 MB | Low-memory ARM64 `i8mm + CPU_REPACK` | Balanced multilingual expressiveness on 8 GB RAM devices |
 | **1.7B Flagship Theater** | `Qwen3-TTS-1.7B-Base (Q4_K_M)` + `12Hz Tokenizer (Q8_0)` | ~1.51 GB | **RTF ~0.95**, `394 ms` first chunk | Studio-grade timbre, breathing details & 10-language cross-lingual cloning (pair with *Cache Chapter*) |
 
@@ -73,6 +74,12 @@ flowchart TD
     UI -- "Cache HIT (< 3 ms, 0% TTS CPU)" --> CACHE[(files/audio_cache/<br/>600 MB LRU WAV)]
 ```
 
+- **3-Section Voice Library & Instant Switching**:
+  - **Voice Studio** clearly separates **Built-in Fine-Tuned Offline Voices (SID 0 / SID 1, 0 ms switch)**, **Locally Recorded Voices (Internal / Mic)**, and **Locally Imported Voices**.
+  - **Reader Quick Voice Switcher**: Switch live between *Per-Character Cast Mode*, *Built-in Voice 0*, and *Built-in Voice 1* directly inside the Reader tune sheet.
+  - **Auto-Cast Integration**: Book import & one-tap auto-assign automatically include built-in offline voices alongside user voices while avoiding narrator/lead-role collisions.
+  - See [End-to-End True-BERT Multi-Speaker VoiceForge Guide](docs/VOICEFORGE_BERT_VITS_GUIDE.md) for the complete distillation, training, C0 520-sentence 100% G2P alignment, and Android deployment pipeline.
+
 ### 4. Voice Studio & Multi-Cast Drama Reader
 - **3 Voice Capture Modes** (with swipeable cards + floating recorder ball):
   - **System Internal Audio Capture** via Android `AudioPlaybackCapture` (clean system playback capture, never falls back to noisy mic).
@@ -93,6 +100,7 @@ Measured on Android 16 (HyperOS 3.0) with real Chinese novel prose (~48–49 cha
 | Engine | Voice Clone Setup | Inference Latency | Real-Time Factor (RTF) | `:tts` Peak RSS |
 |---|---|---|---|---|
 | **Cached Chapter WAV** | — | **< 3 ms** | **0.000** | **0 MB** |
+| **Custom True-BERT Multi-Speaker (44.1 kHz)** | Built-in (`0 ms` switch) | `1.37–3.22 s` (`bert 7–14 ms`) | **0.483–0.562** (~2× real-time) | **623 MB PSS** |
 | **Fast Clone** (`Matcha + Vocos + OpenVoice V2 XNNPACK`) | `57 ms` (`openvoice_se.bin`) | `4.80 s` for `9.93 s` audio (`base 0.71 s` + `OV 4.08 s`) | **0.483** (2.07× real-time) | **729 MB** |
 | **Qwen3-TTS 1.7B Flagship** (custom `i8mm + CPU_REPACK + LLAMAFILE`) | ~2.5 s (`speaker_emb_17b.bin`) | `11.07 s` for `11.60 s` audio (`first chunk 394 ms`) | **0.955** (1.05× real-time) | **1.94 GB** |
 

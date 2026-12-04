@@ -32,6 +32,12 @@
             </intent-filter>
         </activity>
 
+        <!-- 顶部状态栏/摄像头同行播控胶囊与后台媒体常驻服务（杀掉 App 才退出） -->
+        <service
+            android:name=".service.PlaybackStatusBarService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <!-- 前台双源录声服务（支持纯手机内录与麦克风直录，录完立即销毁通道） -->
         <service
             android:name=".service.VoiceRecorderService"

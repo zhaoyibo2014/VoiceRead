@@ -6,10 +6,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.util.zip.ZipInputStream
 
 enum class ModelPackCategory { TTS_CORE, AUDIO_PURIFY, ASR_ICL, AI_DIRECTOR }
 
@@ -18,7 +23,8 @@ data class ModelFileSpec(
     val primaryUrl: String,
     val mirrorUrl: String,
     val approxSizeMb: Float,
-    val minBytes: Long = 1024L
+    val minBytes: Long = 1024L,
+    val sha256: String? = null
 )
 
 data class ModelPackUiState(
@@ -30,47 +36,68 @@ data class ModelPackUiState(
     val isRequired: Boolean,
     val isDownloaded: Boolean,
     val isDownloading: Boolean = false,
+    val isLocalImportOnly: Boolean = false,
     val progress: Float = 0f,
     val error: String? = null,
     val files: List<ModelFileSpec>
 )
 
 /**
- * 模块化本地离线模型中心（支持 HTTP Range 断点续传、多源镜像切换、按需清理释放空间）。
- * 所有模型均下载至应用私有目录 files/models/，下载完即可永久断网离线使用，覆盖安装完整保留。
+ * 模块化本地离线模型中心（支持 HTTP Range 断点续传、SHA-256 原子校验、多源镜像切换、本地 ZIP 导入与按需清理）。
+ * 所有模型均保存至应用私有目录 files/models/，就绪后即可永久断网离线运行，覆盖安装完整保留。
  */
 class ModelDownloadManager(context: Context) {
     companion object {
-        const val PACK_TTS_FAST_CLONE = "tts_fast_clone_v2"
+        const val PACK_TTS_CUSTOM_VITS = "tts_custom_vits"
         const val PACK_TTS_17B_HQ = "tts_qwen3_17b_hq"
-        const val PACK_TTS_06B_Q4 = "tts_qwen3_q4"
         private const val PREFS_NAME = "voiceread_model_prefs"
         private const val KEY_ACTIVE_TTS = "active_tts_engine"
 
-        private val ALL_TTS_PACK_IDS = setOf(PACK_TTS_FAST_CLONE, PACK_TTS_17B_HQ, PACK_TTS_06B_Q4)
+        private val ALL_TTS_PACK_IDS = setOf(
+            PACK_TTS_CUSTOM_VITS,
+            PACK_TTS_17B_HQ
+        )
 
         fun displayNameForEngine(packId: String): String = when (packId) {
-            PACK_TTS_FAST_CLONE -> "极速克隆引擎"
+            PACK_TTS_CUSTOM_VITS -> "专属定制引擎 (44.1kHz)"
             PACK_TTS_17B_HQ -> "1.7B 旗舰剧场引擎"
-            PACK_TTS_06B_Q4 -> "0.6B 轻量原声引擎"
             else -> "离线语音引擎"
         }
 
         fun shortLabelForEngine(packId: String): String = when (packId) {
-            PACK_TTS_FAST_CLONE -> "极速克隆"
+            PACK_TTS_CUSTOM_VITS -> "专属定制"
             PACK_TTS_17B_HQ -> "1.7B 旗舰"
-            PACK_TTS_06B_Q4 -> "0.6B 轻量"
             else -> "本地引擎"
         }
 
-        private fun hfFile(repo: String, path: String, relDst: String, sizeMb: Float, minBytes: Long = 1024L) =
-            ModelFileSpec(
-                relativePath = relDst,
-                primaryUrl = "https://huggingface.co/$repo/resolve/main/$path",
-                mirrorUrl = "https://hf-mirror.com/$repo/resolve/main/$path",
-                approxSizeMb = sizeMb,
-                minBytes = minBytes
-            )
+        private fun hfFile(
+            repo: String,
+            path: String,
+            relDst: String,
+            sizeMb: Float,
+            minBytes: Long = 1024L,
+            sha256: String? = null
+        ) = ModelFileSpec(
+            relativePath = relDst,
+            primaryUrl = "https://huggingface.co/$repo/resolve/main/$path",
+            mirrorUrl = "https://hf-mirror.com/$repo/resolve/main/$path",
+            approxSizeMb = sizeMb,
+            minBytes = minBytes,
+            sha256 = sha256
+        )
+
+        internal fun computeFileSha256(file: File): String {
+            val md = MessageDigest.getInstance("SHA-256")
+            BufferedInputStream(FileInputStream(file)).use { bis ->
+                val buf = ByteArray(65536)
+                while (true) {
+                    val n = bis.read(buf)
+                    if (n <= 0) break
+                    md.update(buf, 0, n)
+                }
+            }
+            return md.digest().joinToString("") { "%02x".format(it) }
+        }
     }
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -80,7 +107,9 @@ class ModelDownloadManager(context: Context) {
     val packs: StateFlow<List<ModelPackUiState>> = _packs.asStateFlow()
 
     private val _activeTtsEngineId = MutableStateFlow(
-        prefs.getString(KEY_ACTIVE_TTS, PACK_TTS_FAST_CLONE) ?: PACK_TTS_FAST_CLONE
+        prefs.getString(KEY_ACTIVE_TTS, PACK_TTS_CUSTOM_VITS)
+            ?.takeIf { it in ALL_TTS_PACK_IDS }
+            ?: PACK_TTS_CUSTOM_VITS
     )
     val activeTtsEngineId: StateFlow<String> = _activeTtsEngineId.asStateFlow()
 
@@ -97,9 +126,7 @@ class ModelDownloadManager(context: Context) {
         useMirrorSource = useMirror
     }
 
-    fun fastModelDir(): File = File(modelsRoot, "fast_tts")
-    fun talker06bFile(): File = File(modelsRoot, "tts/qwen-talker-0.6b-base-Q4_K_M.gguf")
-    fun codec06bFile(): File = File(modelsRoot, "tts/qwen-tokenizer-12hz-Q4_K_M.gguf")
+    fun customVitsModelDir(): File = File(modelsRoot, "custom_vits")
     fun talker17bFile(): File = File(modelsRoot, "tts/qwen-talker-1.7b-base-Q4_K_M.gguf")
     fun codec17bFile(): File = File(modelsRoot, "tts/qwen-tokenizer-12hz-Q8_0.gguf")
     fun gtcrnFile(): File = File(modelsRoot, "purify/gtcrn_simple.onnx")
@@ -108,39 +135,69 @@ class ModelDownloadManager(context: Context) {
     fun senseVoiceTokensFile(): File = File(modelsRoot, "asr/tokens.txt")
     fun directorLlmFile(): File = File(modelsRoot, "director/Qwen3-0.6B-Q4_K_M.gguf")
 
-    fun isFastCloneReady(): Boolean {
-        val pack = _packs.value.firstOrNull { it.id == PACK_TTS_FAST_CLONE } ?: return false
-        return pack.files.all { f ->
-            val target = File(modelsRoot, f.relativePath)
-            target.isFile && target.length() >= f.minBytes
-        }
+    fun isBertCustomVitsReady(): Boolean {
+        val dir = customVitsModelDir()
+        val bert = File(dir, "bert_zh_int8.onnx")
+        val vits = listOf("melo_2female_bert_fp32.onnx", "melo_3spk_bert_fp32.onnx", "vits_bert_fp32.onnx", "model.onnx")
+            .map { File(dir, it) }
+            .firstOrNull { it.isFile && it.length() >= 1024L * 1024L }
+        val dict = File(dir, "g2p_assets/jieba_dict.txt")
+        val vocab = File(dir, "bert_tokenizer/vocab.txt").takeIf { it.isFile }
+            ?: File(dir, "vocab.txt").takeIf { it.isFile }
+        return bert.isFile && bert.length() >= 1024L * 1024L &&
+            vits != null && dict.isFile && vocab != null
+    }
+
+    fun isCustomVitsReady(): Boolean {
+        if (isBertCustomVitsReady()) return true
+        val dir = customVitsModelDir()
+        val model = File(dir, "model.onnx")
+        val tokens = File(dir, "tokens.txt")
+        val lexicon = File(dir, "lexicon.txt")
+        return model.isFile && model.length() >= 1024L * 1024L &&
+            tokens.isFile && tokens.length() >= 100L &&
+            lexicon.isFile && lexicon.length() >= 1024L
     }
 
     fun is17bReady(): Boolean = talker17bFile().isFile && codec17bFile().isFile
-    fun is06bReady(): Boolean = talker06bFile().isFile && codec06bFile().isFile
 
     fun resolveEffectiveTtsEngineId(): String {
         val pref = _activeTtsEngineId.value
-        if (pref == PACK_TTS_FAST_CLONE && isFastCloneReady()) return PACK_TTS_FAST_CLONE
+        if (pref == PACK_TTS_CUSTOM_VITS && isCustomVitsReady()) return PACK_TTS_CUSTOM_VITS
         if (pref == PACK_TTS_17B_HQ && is17bReady()) return PACK_TTS_17B_HQ
-        if (pref == PACK_TTS_06B_Q4 && is06bReady()) return PACK_TTS_06B_Q4
-        if (isFastCloneReady()) return PACK_TTS_FAST_CLONE
+        if (isCustomVitsReady()) return PACK_TTS_CUSTOM_VITS
         if (is17bReady()) return PACK_TTS_17B_HQ
-        if (is06bReady()) return PACK_TTS_06B_Q4
-        return pref
+        return PACK_TTS_CUSTOM_VITS
     }
 
     fun activeTtsTierTag(): String = when (resolveEffectiveTtsEngineId()) {
-        PACK_TTS_FAST_CLONE -> "fast"
-        PACK_TTS_17B_HQ -> "17b"
-        else -> "06b"
+        PACK_TTS_CUSTOM_VITS -> "custom_vits"
+        else -> "17b"
     }
 
-    fun activeTalkerGgufFile(): File =
-        if (resolveEffectiveTtsEngineId() == PACK_TTS_17B_HQ) talker17bFile() else talker06bFile()
+    /**
+     * 当前引擎权重版本指纹：升级定制 VITS 权重文件后自动变化，彻底避免旧音频缓存污染新音色。
+     */
+    fun activeModelVersionTag(): String = when (resolveEffectiveTtsEngineId()) {
+        PACK_TTS_CUSTOM_VITS -> {
+            val dir = customVitsModelDir()
+            val bert = File(dir, "bert_zh_int8.onnx")
+            val bertVits = listOf("melo_2female_bert_fp32.onnx", "melo_3spk_bert_fp32.onnx", "vits_bert_fp32.onnx", "model.onnx")
+                .map { File(dir, it) }
+                .firstOrNull { it.isFile && it.length() >= 1024L * 1024L }
+            if (bert.isFile && bertVits != null && File(dir, "g2p_assets/jieba_dict.txt").isFile) {
+                "cv_bert2f_${bertVits.length()}_${bert.length()}_${bertVits.lastModified() / 1000L}"
+            } else {
+                val f = File(dir, "model.onnx")
+                if (f.isFile) "cv_${f.length()}_${f.lastModified() / 1000L}" else "cv_v1"
+            }
+        }
+        else -> "qwen17b_v1"
+    }
 
-    fun activeCodecGgufFile(): File =
-        if (resolveEffectiveTtsEngineId() == PACK_TTS_17B_HQ) codec17bFile() else codec06bFile()
+    fun activeTalkerGgufFile(): File = talker17bFile()
+
+    fun activeCodecGgufFile(): File = codec17bFile()
 
     fun selectActiveTtsEngine(packId: String) {
         if (packId !in ALL_TTS_PACK_IDS) return
@@ -148,17 +205,20 @@ class ModelDownloadManager(context: Context) {
         prefs.edit().putString(KEY_ACTIVE_TTS, packId).apply()
     }
 
-    fun isTtsCoreReady(): Boolean = isFastCloneReady() || is17bReady() || is06bReady()
+    fun isTtsCoreReady(): Boolean = isCustomVitsReady() || is17bReady()
     fun isDirectorReady(): Boolean = directorLlmFile().isFile
+
+    private fun isPackDownloaded(pack: ModelPackUiState): Boolean {
+        if (pack.id == PACK_TTS_CUSTOM_VITS) return isCustomVitsReady()
+        return pack.files.all { f ->
+            val target = File(modelsRoot, f.relativePath)
+            target.isFile && target.length() >= f.minBytes
+        }
+    }
 
     fun refreshStatus() {
         _packs.value = _packs.value.map { pack ->
-            pack.copy(
-                isDownloaded = pack.files.all { f ->
-                    val target = File(modelsRoot, f.relativePath)
-                    target.isFile && target.length() >= f.minBytes
-                }
-            )
+            pack.copy(isDownloaded = isPackDownloaded(pack))
         }
         val effective = resolveEffectiveTtsEngineId()
         if (effective != _activeTtsEngineId.value) {
@@ -166,8 +226,121 @@ class ModelDownloadManager(context: Context) {
         }
     }
 
+    /**
+     * 从本地 ZIP 归档原子导入专属定制 VITS 模型包至 `files/models/custom_vits/`
+     * （自动兼容顶层带单个子目录或直接平铺文件两种打包方式，带 Zip Slip 路径越界防护）。
+     */
+    suspend fun importCustomVitsZip(zipStream: InputStream): Result<Unit> = withContext(Dispatchers.IO) {
+        updatePack(PACK_TTS_CUSTOM_VITS) { it.copy(isDownloading = true, progress = 0.05f, error = null) }
+        val stagingDir = File(modelsRoot, "custom_vits_staging_${System.currentTimeMillis()}")
+        try {
+            stagingDir.mkdirs()
+            val stagingCanon = stagingDir.canonicalPath + File.separator
+            var extractedCount = 0
+            ZipInputStream(BufferedInputStream(zipStream)).use { zis ->
+                val buf = ByteArray(65536)
+                while (true) {
+                    val entry = zis.nextEntry ?: break
+                    val rawName = entry.name.replace('\\', '/').trimStart('/')
+                    if (rawName.isBlank() || rawName.startsWith("__MACOSX/") || rawName.contains("/._")) {
+                        zis.closeEntry()
+                        continue
+                    }
+                    val outFile = File(stagingDir, rawName)
+                    val outCanon = outFile.canonicalPath
+                    if (!outCanon.startsWith(stagingCanon)) {
+                        error("检测到非法压缩包路径：$rawName")
+                    }
+                    if (entry.isDirectory) {
+                        outFile.mkdirs()
+                    } else {
+                        outFile.parentFile?.mkdirs()
+                        FileOutputStream(outFile).use { fos ->
+                            while (true) {
+                                val n = zis.read(buf)
+                                if (n <= 0) break
+                                fos.write(buf, 0, n)
+                            }
+                            fos.flush()
+                        }
+                        extractedCount++
+                    }
+                    zis.closeEntry()
+                }
+            }
+            if (extractedCount == 0) error("压缩包内未找到模型文件")
+
+            // 定位 VITS 权重所在目录（兼容真 BERT 双 ONNX 包与旧版 model.onnx 包）
+            val bertOnnx = stagingDir.walkTopDown()
+                .firstOrNull { it.isFile && it.name == "bert_zh_int8.onnx" }
+            val sourceRoot = if (bertOnnx != null) {
+                val rootCandidate = bertOnnx.parentFile ?: stagingDir
+                val hasVits = listOf("melo_2female_bert_fp32.onnx", "melo_3spk_bert_fp32.onnx", "vits_bert_fp32.onnx", "model.onnx")
+                    .any { File(rootCandidate, it).isFile }
+                if (!hasVits) error("真 BERT 模型包缺少 VITS ONNX 权重文件")
+                if (!File(rootCandidate, "g2p_assets/jieba_dict.txt").isFile) {
+                    error("真 BERT 模型包缺少 g2p_assets/jieba_dict.txt")
+                }
+                rootCandidate
+            } else {
+                val modelOnnx = stagingDir.walkTopDown()
+                    .firstOrNull { it.isFile && it.name == "model.onnx" }
+                    ?: error("压缩包缺少 model.onnx 或 bert_zh_int8.onnx")
+                val legacyRoot = modelOnnx.parentFile ?: stagingDir
+                val tokensFile = File(legacyRoot, "tokens.txt")
+                val lexiconFile = File(legacyRoot, "lexicon.txt")
+                if (!tokensFile.isFile || !lexiconFile.isFile) {
+                    error("压缩包缺少 tokens.txt 或 lexicon.txt")
+                }
+                legacyRoot
+            }
+
+            updatePack(PACK_TTS_CUSTOM_VITS) { it.copy(progress = 0.85f) }
+
+            val targetDir = customVitsModelDir()
+            val backupDir = File(modelsRoot, "custom_vits_old_${System.currentTimeMillis()}")
+            if (targetDir.exists()) {
+                targetDir.renameTo(backupDir)
+            }
+            val moved = if (sourceRoot == stagingDir) {
+                stagingDir.renameTo(targetDir)
+            } else {
+                sourceRoot.renameTo(targetDir).also { stagingDir.deleteRecursively() }
+            }
+            if (!moved) {
+                targetDir.mkdirs()
+                sourceRoot.copyRecursively(targetDir, overwrite = true)
+                stagingDir.deleteRecursively()
+            }
+            if (backupDir.exists()) backupDir.deleteRecursively()
+
+            refreshStatus()
+            if (!isCustomVitsReady()) error("模型包校验未通过，请确认包含完整 model.onnx / tokens.txt / lexicon.txt")
+            selectActiveTtsEngine(PACK_TTS_CUSTOM_VITS)
+            updatePack(PACK_TTS_CUSTOM_VITS) {
+                it.copy(isDownloading = false, isDownloaded = true, progress = 1f, error = null)
+            }
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            runCatching { stagingDir.deleteRecursively() }
+            updatePack(PACK_TTS_CUSTOM_VITS) {
+                it.copy(isDownloading = false, progress = 0f, error = t.message ?: "导入模型包失败")
+            }
+            Result.failure(t)
+        }
+    }
+
     suspend fun downloadPack(packId: String) = withContext(Dispatchers.IO) {
         val pack = _packs.value.firstOrNull { it.id == packId } ?: return@withContext
+        if (pack.isLocalImportOnly || pack.files.any { it.primaryUrl.isBlank() }) {
+            refreshStatus()
+            if (!isPackDownloaded(pack)) {
+                updatePack(packId) {
+                    it.copy(error = "请点击导入本地模型包 (.zip)，或推送至 files/models/custom_vits/")
+                }
+            }
+            return@withContext
+        }
         updatePack(packId) { it.copy(isDownloading = true, progress = 0f, error = null) }
         try {
             val totalWeight = pack.files.sumOf { it.approxSizeMb.toDouble() }.coerceAtLeast(1.0)
@@ -176,17 +349,29 @@ class ModelDownloadManager(context: Context) {
             for (spec in pack.files) {
                 val dst = File(modelsRoot, spec.relativePath)
                 dst.parentFile?.mkdirs()
-                if (!dst.isFile || dst.length() < spec.minBytes) {
+                val alreadyValid = dst.isFile && dst.length() >= spec.minBytes &&
+                    (spec.sha256.isNullOrBlank() || computeFileSha256(dst).equals(spec.sha256, ignoreCase = true))
+                if (!alreadyValid) {
                     val primary = if (useMirrorSource) spec.mirrorUrl else spec.primaryUrl
                     val fallback = if (useMirrorSource) spec.primaryUrl else spec.mirrorUrl
                     try {
-                        downloadFileWithResume(primary, dst, (spec.approxSizeMb * 1024f * 1024f).toLong()) { fileFrac ->
+                        downloadFileWithResume(
+                            urlStr = primary,
+                            dst = dst,
+                            fallbackExpectedBytes = (spec.approxSizeMb * 1024f * 1024f).toLong(),
+                            expectedSha256 = spec.sha256
+                        ) { fileFrac ->
                             val overall = ((completedWeight + spec.approxSizeMb * fileFrac) / totalWeight)
                                 .toFloat().coerceIn(0f, 0.99f)
                             updatePack(packId) { it.copy(progress = overall) }
                         }
                     } catch (_: Exception) {
-                        downloadFileWithResume(fallback, dst, (spec.approxSizeMb * 1024f * 1024f).toLong()) { fileFrac ->
+                        downloadFileWithResume(
+                            urlStr = fallback,
+                            dst = dst,
+                            fallbackExpectedBytes = (spec.approxSizeMb * 1024f * 1024f).toLong(),
+                            expectedSha256 = spec.sha256
+                        ) { fileFrac ->
                             val overall = ((completedWeight + spec.approxSizeMb * fileFrac) / totalWeight)
                                 .toFloat().coerceIn(0f, 0.99f)
                             updatePack(packId) { it.copy(progress = overall) }
@@ -206,13 +391,13 @@ class ModelDownloadManager(context: Context) {
 
     fun deletePack(packId: String) {
         val pack = _packs.value.firstOrNull { it.id == packId } ?: return
-        pack.files.forEach { f ->
-            File(modelsRoot, f.relativePath).delete()
-            File(modelsRoot, f.relativePath + ".part").delete()
-        }
-        if (packId == PACK_TTS_FAST_CLONE) {
-            File(fastModelDir(), "openvoice/matcha_base_se.bin").delete()
-            File(fastModelDir(), "openvoice/melo_base_se.bin").delete()
+        if (packId == PACK_TTS_CUSTOM_VITS) {
+            runCatching { customVitsModelDir().deleteRecursively() }
+        } else {
+            pack.files.forEach { f ->
+                File(modelsRoot, f.relativePath).delete()
+                File(modelsRoot, f.relativePath + ".part").delete()
+            }
         }
         refreshStatus()
     }
@@ -221,6 +406,7 @@ class ModelDownloadManager(context: Context) {
         urlStr: String,
         dst: File,
         fallbackExpectedBytes: Long,
+        expectedSha256: String? = null,
         onProgress: (Float) -> Unit
     ) {
         val partFile = File(dst.parentFile, dst.name + ".part")
@@ -253,7 +439,7 @@ class ModelDownloadManager(context: Context) {
         val activeConn = conn ?: error("Too many redirects")
         if (code == 416) {
             activeConn.disconnect()
-            partFile.renameTo(dst)
+            verifyAndPromotePart(partFile, dst, expectedSha256)
             onProgress(1f)
             return
         }
@@ -287,9 +473,23 @@ class ModelDownloadManager(context: Context) {
             }
         }
         activeConn.disconnect()
-        if (dst.exists()) dst.delete()
-        partFile.renameTo(dst)
+        verifyAndPromotePart(partFile, dst, expectedSha256)
         onProgress(1f)
+    }
+
+    private fun verifyAndPromotePart(partFile: File, dst: File, expectedSha256: String?) {
+        if (!expectedSha256.isNullOrBlank()) {
+            val actual = computeFileSha256(partFile)
+            if (!actual.equals(expectedSha256.trim(), ignoreCase = true)) {
+                partFile.delete()
+                error("文件校验失败 (SHA-256 不匹配)，请重新下载")
+            }
+        }
+        if (dst.exists()) dst.delete()
+        if (!partFile.renameTo(dst)) {
+            partFile.delete()
+            error("原子落盘失败：${dst.name}")
+        }
     }
 
     private fun updatePack(id: String, block: (ModelPackUiState) -> ModelPackUiState) {
@@ -297,42 +497,20 @@ class ModelDownloadManager(context: Context) {
     }
 
     private fun buildInitialPacks(): List<ModelPackUiState> {
-        val matchaRepo = "csukuangfj/matcha-icefall-zh-baker"
-        val ovRepo = "voiceclonnx/openvoice-v2"
-
         val list = listOf(
             ModelPackUiState(
-                id = PACK_TTS_FAST_CLONE,
-                title = "极速克隆语音引擎 (日常推荐)",
-                subtitle = "Matcha-TTS + Vocos + OpenVoice V2 · 约 263 MB，实时 3~5 倍速离线克隆，长篇听书丝滑低发热",
+                id = PACK_TTS_CUSTOM_VITS,
+                title = "专属定制离线引擎 (MeloTTS FP32 · 44.1kHz)",
+                subtitle = "单阶段端到端原生 44.1kHz 直出 · 免参考音频、零重采样损毁，内置温润护耳 DSP 与声学无损变速",
                 category = ModelPackCategory.TTS_CORE,
-                sizeLabel = "~263 MB",
+                sizeLabel = "~183 MB",
                 isRequired = true,
                 isDownloaded = false,
+                isLocalImportOnly = true,
                 files = listOf(
-                    hfFile(matchaRepo, "model-steps-3.onnx", "fast_tts/matcha/model-steps-3.onnx", 72.12f),
-                    ModelFileSpec(
-                        relativePath = "fast_tts/matcha/vocos-22khz-univ.onnx",
-                        primaryUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos-22khz-univ.onnx",
-                        mirrorUrl = "https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos-22khz-univ.onnx",
-                        approxSizeMb = 51.39f
-                    ),
-                    hfFile(matchaRepo, "lexicon.txt", "fast_tts/matcha/lexicon.txt", 1.30f),
-                    hfFile(matchaRepo, "tokens.txt", "fast_tts/matcha/tokens.txt", 0.02f, minBytes = 100L),
-                    hfFile(matchaRepo, "date.fst", "fast_tts/matcha/date.fst", 0.06f),
-                    hfFile(matchaRepo, "number.fst", "fast_tts/matcha/number.fst", 0.06f),
-                    hfFile(matchaRepo, "phone.fst", "fast_tts/matcha/phone.fst", 0.08f),
-                    hfFile(matchaRepo, "dict/hmm_model.utf8", "fast_tts/matcha/dict/hmm_model.utf8", 0.50f),
-                    hfFile(matchaRepo, "dict/idf.utf8", "fast_tts/matcha/dict/idf.utf8", 5.72f),
-                    hfFile(matchaRepo, "dict/jieba.dict.utf8", "fast_tts/matcha/dict/jieba.dict.utf8", 4.84f),
-                    hfFile(matchaRepo, "dict/stop_words.utf8", "fast_tts/matcha/dict/stop_words.utf8", 0.01f),
-                    hfFile(matchaRepo, "dict/user.dict.utf8", "fast_tts/matcha/dict/user.dict.utf8", 0.79f),
-                    hfFile(matchaRepo, "dict/pos_dict/char_state_tab.utf8", "fast_tts/matcha/dict/pos_dict/char_state_tab.utf8", 0.31f),
-                    hfFile(matchaRepo, "dict/pos_dict/prob_emit.utf8", "fast_tts/matcha/dict/pos_dict/prob_emit.utf8", 1.61f),
-                    hfFile(matchaRepo, "dict/pos_dict/prob_start.utf8", "fast_tts/matcha/dict/pos_dict/prob_start.utf8", 0.01f),
-                    hfFile(matchaRepo, "dict/pos_dict/prob_trans.utf8", "fast_tts/matcha/dict/pos_dict/prob_trans.utf8", 0.12f),
-                    hfFile(ovRepo, "tone_ref_encoder.onnx", "fast_tts/openvoice/tone_ref_encoder.onnx", 3.11f),
-                    hfFile(ovRepo, "tone_converter.onnx", "fast_tts/openvoice/tone_converter.onnx", 122.12f)
+                    ModelFileSpec("custom_vits/model.onnx", "", "", 163f, minBytes = 1024L * 1024L),
+                    ModelFileSpec("custom_vits/tokens.txt", "", "", 0.02f, minBytes = 100L),
+                    ModelFileSpec("custom_vits/lexicon.txt", "", "", 1.5f, minBytes = 1024L)
                 )
             ),
             ModelPackUiState(
@@ -341,7 +519,7 @@ class ModelDownloadManager(context: Context) {
                 subtitle = "Qwen3-TTS-1.7B-Base (Q4_K_M) + 12Hz Tokenizer (Q8_0) · 还原度与气息细节拉满，建议搭配「缓存本章」享用",
                 category = ModelPackCategory.TTS_CORE,
                 sizeLabel = "~1.51 GB",
-                isRequired = true,
+                isRequired = false,
                 isDownloaded = false,
                 files = listOf(
                     ModelFileSpec(
@@ -355,29 +533,6 @@ class ModelDownloadManager(context: Context) {
                         primaryUrl = "https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-tokenizer-12hz-Q8_0.gguf",
                         mirrorUrl = "https://hf-mirror.com/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-tokenizer-12hz-Q8_0.gguf",
                         approxSizeMb = 291f
-                    )
-                )
-            ),
-            ModelPackUiState(
-                id = PACK_TTS_06B_Q4,
-                title = "轻量原声语音引擎 (0.6B)",
-                subtitle = "Qwen3-TTS-0.6B-Base (Q4_K_M) · 多语种拟真语气与低内存平衡档位",
-                category = ModelPackCategory.TTS_CORE,
-                sizeLabel = "~884 MB",
-                isRequired = true,
-                isDownloaded = false,
-                files = listOf(
-                    ModelFileSpec(
-                        relativePath = "tts/qwen-talker-0.6b-base-Q4_K_M.gguf",
-                        primaryUrl = "https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-0.6b-base-Q4_K_M.gguf",
-                        mirrorUrl = "https://hf-mirror.com/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-0.6b-base-Q4_K_M.gguf",
-                        approxSizeMb = 629f
-                    ),
-                    ModelFileSpec(
-                        relativePath = "tts/qwen-tokenizer-12hz-Q4_K_M.gguf",
-                        primaryUrl = "https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-tokenizer-12hz-Q4_K_M.gguf",
-                        mirrorUrl = "https://hf-mirror.com/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-tokenizer-12hz-Q4_K_M.gguf",
-                        approxSizeMb = 255f
                     )
                 )
             ),
@@ -446,12 +601,7 @@ class ModelDownloadManager(context: Context) {
             )
         )
         return list.map { pack ->
-            pack.copy(
-                isDownloaded = pack.files.all { f ->
-                    val target = File(modelsRoot, f.relativePath)
-                    target.isFile && target.length() >= f.minBytes
-                }
-            )
+            pack.copy(isDownloaded = isPackDownloaded(pack))
         }
     }
 }

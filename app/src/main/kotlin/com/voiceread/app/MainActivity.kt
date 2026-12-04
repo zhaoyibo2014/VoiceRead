@@ -97,7 +97,6 @@ import com.voiceread.app.data.BookEntity
 import com.voiceread.app.data.VoiceProfileEntity
 import com.voiceread.app.service.FloatingRecorderService
 import com.voiceread.app.service.VoiceRecorderService
-import com.voiceread.app.ui.components.MiniPlayerCapsule
 import com.voiceread.app.ui.screens.BookshelfScreen
 import com.voiceread.app.ui.screens.CastMappingScreen
 import com.voiceread.app.ui.screens.ModelHubScreen
@@ -224,6 +223,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val customModelZipLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            handleImportCustomVitsZipUri(uri)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -286,6 +293,11 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        val openBookId = intent.getStringExtra("open_reader_book_id")
+        if (!openBookId.isNullOrBlank()) {
+            intent.removeExtra("open_reader_book_id")
+            subRouteState.value = SubRoute.Reader(openBookId)
+        }
         when (intent.getStringExtra("open_tab")) {
             "studio" -> {
                 subRouteState.value = SubRoute.None
@@ -447,6 +459,23 @@ class MainActivity : ComponentActivity() {
             } catch (t: Throwable) {
                 isPurifyingState.value = false
                 emitMessage("音视频导入失败：${t.message}")
+            }
+        }
+    }
+
+    private fun handleImportCustomVitsZipUri(uri: Uri) {
+        lifecycleScope.launch {
+            emitMessage("正在导入并校验专属定制模型包…")
+            val result = withContext(Dispatchers.IO) {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    appInstance.modelManager.importCustomVitsZip(input)
+                } ?: Result.failure(IllegalStateException("无法读取所选压缩包文件"))
+            }
+            if (result.isSuccess) {
+                appInstance.playbackController.releaseTtsMemoryNow()
+                emitMessage("专属定制离线引擎导入成功，已自动启用")
+            } else {
+                emitMessage("模型包导入失败：${result.exceptionOrNull()?.message ?: "未知错误"}")
             }
         }
     }
@@ -760,6 +789,11 @@ class MainActivity : ComponentActivity() {
                             onDownloadPack = { packId ->
                                 scope.launch { appInstance.modelManager.downloadPack(packId) }
                             },
+                            onImportLocalPack = { packId ->
+                                if (packId == com.voiceread.app.service.ModelDownloadManager.PACK_TTS_CUSTOM_VITS) {
+                                    customModelZipLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                                }
+                            },
                             onDeletePack = { packId ->
                                 appInstance.modelManager.deletePack(packId)
                                 emitMessage("已清理本地模型文件")
@@ -802,7 +836,25 @@ class MainActivity : ComponentActivity() {
                                 emitMessage("已切换至 $label")
                             },
                             onChangeTheme = { themeModeState.value = it },
-                            onChangeLang = { appInstance.playbackController.setLanguageOverride(it) }
+                            onChangeLang = { appInstance.playbackController.setLanguageOverride(it) },
+                            onChangeSpeed = { spd ->
+                                appInstance.playbackController.setPlaybackSpeed(spd)
+                                emitMessage("朗读语速已切换为 ${spd}x")
+                            },
+                            onChangeDspPreset = { presetId ->
+                                appInstance.playbackController.setDspPreset(presetId)
+                                val label = com.voiceread.tts.DspPreset.fromId(presetId).displayName
+                                emitMessage("听感风格已切换为「$label」")
+                            },
+                            onChangeCustomVoiceMode = { mode ->
+                                appInstance.playbackController.setCustomVoiceMode(mode)
+                                val label = when (mode) {
+                                    0 -> "清润女声 · 离线原声"
+                                    1 -> "温婉女声 · 离线原声"
+                                    else -> "按剧本角色分配"
+                                }
+                                emitMessage("已切换音色模式：$label")
+                            }
                         )
                     }
 
@@ -891,6 +943,7 @@ class MainActivity : ComponentActivity() {
         onToggleMirror: (Boolean) -> Unit,
         onSelectTtsEngine: (String) -> Unit,
         onDownloadPack: (String) -> Unit,
+        onImportLocalPack: (String) -> Unit,
         onDeletePack: (String) -> Unit,
         onReleaseTtsMemory: () -> Unit,
         onClearAudioCache: () -> Unit,
@@ -947,6 +1000,9 @@ class MainActivity : ComponentActivity() {
                         )
                         MainTab.STUDIO -> VoiceStudioScreen(
                             voices = voices,
+                            builtInVoices = if (appInstance.modelManager.isBertCustomVitsReady()) {
+                                com.voiceread.app.service.TtsPlaybackController.builtInBertVoices()
+                            } else emptyList(),
                             recorderState = recorderState,
                             isFloatingBallActive = isFloatingBallActive,
                             defaultFullbandRaw = VoiceRecorderService.isDefaultFullband(this@MainActivity),
@@ -972,6 +1028,7 @@ class MainActivity : ComponentActivity() {
                             onToggleMirror = onToggleMirror,
                             onSelectTtsEngine = onSelectTtsEngine,
                             onDownloadPack = onDownloadPack,
+                            onImportLocalPack = onImportLocalPack,
                             onDeletePack = onDeletePack,
                             onReleaseTtsMemory = onReleaseTtsMemory,
                             onClearAudioCache = onClearAudioCache
@@ -980,20 +1037,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // 底部悬浮区：迷你听书胶囊 + 极简磨砂三标签导航胶囊
-            Column(
+            // 底部极简暖色磨砂三标签导航胶囊（播放状态已移至手机最顶行摄像头同排，零遮挡页面操作）
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(bottom = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                contentAlignment = Alignment.Center
             ) {
-                MiniPlayerCapsule(
-                    playback = playbackState,
-                    onOpenReader = onOpenPlayingReader,
-                    onTogglePause = onToggleMiniPause
-                )
-                Spacer(Modifier.height(4.dp))
                 FloatingPillNavBar(
                     activeTab = activeTab,
                     onSelect = onSelectTab
@@ -1014,7 +1065,10 @@ class MainActivity : ComponentActivity() {
         onOpenCast: () -> Unit,
         onSelectTtsEngine: (String) -> Unit,
         onChangeTheme: (ReaderThemeMode) -> Unit,
-        onChangeLang: (String) -> Unit
+        onChangeLang: (String) -> Unit,
+        onChangeSpeed: (Float) -> Unit,
+        onChangeDspPreset: (String) -> Unit,
+        onChangeCustomVoiceMode: (Int) -> Unit
     ) {
         val scope = rememberCoroutineScope()
         val bookFlow = remember(bookId) { appInstance.repository.observeBook(bookId) }
@@ -1064,6 +1118,7 @@ class MainActivity : ComponentActivity() {
             voices,
             activeTtsEngineId,
             playbackState.languageOverride,
+            playbackState.playbackSpeed,
             audioCacheRevision
         ) {
             val b = book ?: return@LaunchedEffect
@@ -1170,7 +1225,10 @@ class MainActivity : ComponentActivity() {
                 }
             },
             onChangeTheme = onChangeTheme,
-            onChangeLangOverride = onChangeLang
+            onChangeLangOverride = onChangeLang,
+            onChangeSpeed = onChangeSpeed,
+            onChangeDspPreset = onChangeDspPreset,
+            onChangeCustomVoiceMode = onChangeCustomVoiceMode
         )
     }
 
@@ -1194,11 +1252,20 @@ class MainActivity : ComponentActivity() {
         val book by bookFlow.collectAsState(initial = null)
         val characters by charsFlow.collectAsState(initial = emptyList())
         val currentBook = book ?: return
+        val effectiveVoices = remember(voices) {
+            if (appInstance.modelManager.isBertCustomVitsReady()) {
+                val builtIns = com.voiceread.app.service.TtsPlaybackController.builtInBertVoices()
+                val existingIds = voices.map { it.id }.toSet()
+                builtIns.filter { it.id !in existingIds } + voices
+            } else {
+                voices
+            }
+        }
 
         CastMappingScreen(
             book = currentBook,
             characters = characters,
-            voices = voices,
+            voices = effectiveVoices,
             isDirectorModelReady = isDirectorReady,
             playingPreviewPath = playingPreviewPath,
             onBack = onBack,
@@ -1217,11 +1284,11 @@ class MainActivity : ComponentActivity() {
             onOpenModelHubForDirector = onOpenModelHubForDirector,
             onAutoAssignClick = {
                 scope.launch {
-                    if (voices.isEmpty()) {
+                    if (effectiveVoices.isEmpty()) {
                         emitMessage("本地声线库为空，请先去「声线」页录一条声线")
                     } else {
                         appInstance.repository.autoAssignCastVoices(currentBook.id, currentBook.castTopX)
-                        emitMessage("已按角色男女声自动分配 Top-${currentBook.castTopX} 声线")
+                        emitMessage("已包含预置精调原声并自动分配 Top-${currentBook.castTopX} 角色声线")
                     }
                 }
             },
@@ -1256,9 +1323,9 @@ class MainActivity : ComponentActivity() {
 
         Surface(
             shape = RoundedCornerShape(30.dp),
-            color = colors.surface.copy(alpha = 0.96f),
+            color = colors.chromeSurface.copy(alpha = 0.96f),
             border = BorderStroke(0.8.dp, colors.hairline),
-            shadowElevation = 10.dp,
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .width(304.dp)
                 .height(54.dp)

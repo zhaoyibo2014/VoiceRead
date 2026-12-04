@@ -178,6 +178,76 @@ fun FluidWaveformBars(
 }
 
 /**
+ * 顶部状态栏/摄像头同行极简播放胶囊（无系统悬浮窗权限时的 App 内同位兜底渲染，零遮挡底部操作）。
+ */
+@Composable
+fun TopStatusBarPlaybackPill(
+    playback: PlaybackUiState,
+    onOpenReader: (String) -> Unit,
+    onTogglePause: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val visible = playback.bookId != null && (playback.isPlaying || playback.currentLineText.isNotBlank())
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier
+    ) {
+        Surface(
+            shape = RoundedCornerShape(13.dp),
+            color = Color(0xE81B2A26),
+            border = BorderStroke(0.75.dp, Color(0x44FFFFFF)),
+            shadowElevation = 2.dp,
+            modifier = Modifier
+                .width(114.dp)
+                .height(25.dp)
+                .clickable { playback.bookId?.let(onOpenReader) }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 7.dp, end = 3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (playback.isPlaying) Color(0xFF34D399) else Color(0xFFD6C7B2))
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = playback.bookTitle.ifBlank { "听书" },
+                    color = Color(0xFFFFFDF9),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(2.dp))
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x33FFFFFF))
+                        .clickable(onClick = onTogglePause),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = "播放或暂停",
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * 全局底部悬浮磨砂迷你播控胶囊（参考小宇宙 / Apple Music）。
  */
 @Composable

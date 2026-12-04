@@ -125,13 +125,14 @@ private val sampleVoices = listOf(
 
 private val samplePacks = listOf(
     ModelPackUiState(
-        id = ModelDownloadManager.PACK_TTS_FAST_CLONE,
-        title = "极速克隆语音引擎 (日常推荐)",
-        subtitle = "Matcha-TTS + Vocos + OpenVoice V2 · 约 263 MB，实时 3~5 倍速离线克隆，长篇听书丝滑低发热",
+        id = ModelDownloadManager.PACK_TTS_CUSTOM_VITS,
+        title = "专属定制离线引擎 (MeloTTS FP32 · 44.1kHz)",
+        subtitle = "单阶段端到端原生 44.1kHz 直出 · 免参考音频、零重采样损毁，内置温润护耳 DSP 与声学无损变速",
         category = ModelPackCategory.TTS_CORE,
-        sizeLabel = "~263 MB",
+        sizeLabel = "~183 MB",
         isRequired = true,
         isDownloaded = true,
+        isLocalImportOnly = true,
         files = emptyList()
     ),
     ModelPackUiState(
@@ -140,18 +141,8 @@ private val samplePacks = listOf(
         subtitle = "Qwen3-TTS-1.7B-Base (Q4_K_M) + 12Hz Tokenizer (Q8_0) · 还原度与气息细节拉满，建议搭配「缓存本章」享用",
         category = ModelPackCategory.TTS_CORE,
         sizeLabel = "~1.51 GB",
-        isRequired = true,
+        isRequired = false,
         isDownloaded = true,
-        files = emptyList()
-    ),
-    ModelPackUiState(
-        id = ModelDownloadManager.PACK_TTS_06B_Q4,
-        title = "轻量原声语音引擎 (0.6B)",
-        subtitle = "Qwen3-TTS-0.6B-Base (Q4_K_M) · 多语种拟真语气与低内存平衡档位",
-        category = ModelPackCategory.TTS_CORE,
-        sizeLabel = "~884 MB",
-        isRequired = true,
-        isDownloaded = false,
         files = emptyList()
     )
 )
@@ -197,9 +188,9 @@ fun ReaderPaperPreview() {
             ),
             themeMode = ReaderThemeMode.MORNING_PAPER,
             chapterCachedCount = 18,
-            activeTtsEngineId = ModelDownloadManager.PACK_TTS_FAST_CLONE,
+            activeTtsEngineId = ModelDownloadManager.PACK_TTS_CUSTOM_VITS,
             downloadedEngines = listOf(
-                ModelDownloadManager.PACK_TTS_FAST_CLONE to "极速克隆",
+                ModelDownloadManager.PACK_TTS_CUSTOM_VITS to "专属定制",
                 ModelDownloadManager.PACK_TTS_17B_HQ to "1.7B 旗舰"
             ),
             onBack = {},
@@ -212,6 +203,8 @@ fun ReaderPaperPreview() {
             onOverrideLineSpeaker = { _, _ -> },
             onChangeTheme = {},
             onChangeLangOverride = {},
+            onChangeSpeed = {},
+            onChangeDspPreset = {},
             initialTheaterMode = false
         )
     }
@@ -242,9 +235,9 @@ fun ReaderTheaterPreview() {
             ),
             themeMode = ReaderThemeMode.MORNING_PAPER,
             chapterCachedCount = 8,
-            activeTtsEngineId = ModelDownloadManager.PACK_TTS_FAST_CLONE,
+            activeTtsEngineId = ModelDownloadManager.PACK_TTS_CUSTOM_VITS,
             downloadedEngines = listOf(
-                ModelDownloadManager.PACK_TTS_FAST_CLONE to "极速克隆",
+                ModelDownloadManager.PACK_TTS_CUSTOM_VITS to "专属定制",
                 ModelDownloadManager.PACK_TTS_17B_HQ to "1.7B 旗舰"
             ),
             onBack = {},
@@ -257,6 +250,8 @@ fun ReaderTheaterPreview() {
             onOverrideLineSpeaker = { _, _ -> },
             onChangeTheme = {},
             onChangeLangOverride = {},
+            onChangeSpeed = {},
+            onChangeDspPreset = {},
             initialTheaterMode = true
         )
     }
@@ -294,7 +289,7 @@ fun ModelHubPreview() {
     VoiceReadTheme(ReaderThemeMode.MORNING_PAPER) {
         ModelHubScreen(
             packs = samplePacks,
-            activeTtsEngineId = ModelDownloadManager.PACK_TTS_FAST_CLONE,
+            activeTtsEngineId = ModelDownloadManager.PACK_TTS_CUSTOM_VITS,
             ttsProcessAlive = false,
             audioCacheBytes = 128L * 1024L * 1024L,
             onToggleMirror = {},

@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -71,10 +73,12 @@ import com.voiceread.app.data.BookCharacterEntity
 import com.voiceread.app.data.BookEntity
 import com.voiceread.app.service.ModelDownloadManager
 import com.voiceread.app.service.PlaybackUiState
+import com.voiceread.app.service.TtsPlaybackController
 import com.voiceread.app.ui.components.FluidWaveformBars
 import com.voiceread.app.ui.theme.LocalVoiceReadColors
 import com.voiceread.app.ui.theme.ReaderThemeMode
 import com.voiceread.cast.ScriptLine
+import com.voiceread.tts.DspPreset
 
 /**
  * 纯原生 Jetpack Compose 双态阅读器（零 WebView · 60/120fps 丝滑）：
@@ -104,6 +108,9 @@ fun ReaderScreen(
     onOverrideLineSpeaker: (lineOrder: Int, characterId: String) -> Unit,
     onChangeTheme: (ReaderThemeMode) -> Unit,
     onChangeLangOverride: (String) -> Unit,
+    onChangeSpeed: (Float) -> Unit = {},
+    onChangeDspPreset: (String) -> Unit = {},
+    onChangeCustomVoiceMode: (Int) -> Unit = {},
     initialTheaterMode: Boolean = false
 ) {
     val colors = LocalVoiceReadColors.current
@@ -371,7 +378,7 @@ fun ReaderScreen(
                 playback.precacheChapterIndex == currentChapterIndex
             val isChapterFullyCached = scriptLines.isNotEmpty() && chapterCachedCount >= scriptLines.size
             Surface(
-                color = if (theaterMode) Color(0xFF131622) else colors.surface,
+                color = if (theaterMode) Color(0xFF131622) else colors.chromeSurface,
                 border = BorderStroke(0.5.dp, if (theaterMode) Color(0xFF232838) else colors.hairline),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -532,12 +539,13 @@ fun ReaderScreen(
         }
     }
 
-    // 排版、纸感主题与 10 语种切换抽屉
+    // 排版、纸感主题、语速与 DSP 听感抽屉
     if (showTuneSheet) {
         ModalBottomSheet(onDismissRequest = { showTuneSheet = false }, containerColor = colors.surface) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -603,6 +611,80 @@ fun ReaderScreen(
                                     modifier = Modifier.padding(vertical = 9.dp)
                                 )
                             }
+                        }
+                    }
+                }
+                if (activeTtsEngineId == ModelDownloadManager.PACK_TTS_CUSTOM_VITS) {
+                    Text("离线精调原声切换（真 BERT 双女声 · 0ms 瞬切）", color = colors.textSecondary, fontSize = 12.sp)
+                    val voiceModes = listOf(
+                        -1 to "按角色分声",
+                        0 to "清润女声",
+                        1 to "温婉女声"
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        voiceModes.forEach { (mode, label) ->
+                            val sel = playback.customVoiceMode == mode
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (sel) colors.accent else colors.surfaceElevated,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onChangeCustomVoiceMode(mode) }
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (sel) Color.White else colors.textPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 9.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                Text("朗读语速（声学时长无损调节）", color = colors.textSecondary, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    TtsPlaybackController.SUPPORTED_SPEEDS.forEach { spd ->
+                        val sel = kotlin.math.abs(playback.playbackSpeed - spd) < 0.03f
+                        val spdLabel = if (spd == 1.0f) "1.0x" else if (spd == 1.25f) "1.25x" else "${spd}x"
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (sel) colors.accent else colors.surfaceElevated,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onChangeSpeed(spd) }
+                        ) {
+                            Text(
+                                text = spdLabel,
+                                color = if (sel) Color.White else colors.textPrimary,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(vertical = 9.dp)
+                            )
+                        }
+                    }
+                }
+                Text("听感风格（端侧实时广播级 DSP · 切换即时生效）", color = colors.textSecondary, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    DspPreset.entries.forEach { preset ->
+                        val sel = playback.dspPresetId == preset.id
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (sel) colors.accent else colors.surfaceElevated,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onChangeDspPreset(preset.id) }
+                        ) {
+                            Text(
+                                text = preset.displayName,
+                                color = if (sel) Color.White else colors.textPrimary,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(vertical = 9.dp)
+                            )
                         }
                     }
                 }

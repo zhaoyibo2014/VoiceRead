@@ -36,7 +36,7 @@ class TtsDaemonService : Service() {
         private const val IDLE_AUTO_KILL_MS = 60_000L
     }
 
-    private enum class EngineMode { NONE, QWEN, FAST_CLONE }
+    private enum class EngineMode { NONE, QWEN, FAST_CLONE, CUSTOM_VITS }
 
     private val worker = Executors.newSingleThreadExecutor { r ->
         Thread({
@@ -51,7 +51,10 @@ class TtsDaemonService : Service() {
     @Volatile private var loadedTalker: String = ""
     @Volatile private var loadedCodec: String = ""
     @Volatile private var loadedFastDir: String = ""
+    @Volatile private var loadedCustomVitsDir: String = ""
+    @Volatile private var loadedCustomVitsType: String = ""
     @Volatile private var fastEngine: FastCloneTtsEngine? = null
+    @Volatile private var customVitsEngine: CustomVitsBackend? = null
 
     private val idleKillRunnable = Runnable {
         releaseInternalAndKill()
@@ -99,6 +102,13 @@ class TtsDaemonService : Service() {
         loadedFastDir = ""
     }
 
+    private fun releaseCustomVitsEngineLocked() {
+        customVitsEngine?.release()
+        customVitsEngine = null
+        loadedCustomVitsDir = ""
+        loadedCustomVitsType = ""
+    }
+
     private fun releaseQwenLocked() {
         val old = handleRef.getAndSet(0L)
         if (old != 0L) runCatching { QwenTtsBridge.nativeFree(old) }
@@ -119,6 +129,7 @@ class TtsDaemonService : Service() {
                     return true
                 }
                 releaseFastEngineLocked()
+                releaseCustomVitsEngineLocked()
                 releaseQwenLocked()
 
                 runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
@@ -147,6 +158,7 @@ class TtsDaemonService : Service() {
                     return true
                 }
                 releaseQwenLocked()
+                releaseCustomVitsEngineLocked()
                 releaseFastEngineLocked()
 
                 runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
@@ -163,6 +175,61 @@ class TtsDaemonService : Service() {
             }
         }
 
+        override fun ensureCustomVitsLoaded(modelDir: String, engineType: String?): Boolean {
+            mainHandler.removeCallbacks(idleKillRunnable)
+            val resolvedType = engineType.orEmpty().ifBlank { CustomVitsTtsEngine.ENGINE_TYPE_MELO_VITS }
+            synchronized(engineLock) {
+                if (engineMode == EngineMode.CUSTOM_VITS &&
+                    customVitsEngine != null &&
+                    loadedCustomVitsDir == modelDir &&
+                    loadedCustomVitsType == resolvedType
+                ) {
+                    resetIdleTimer()
+                    return true
+                }
+                releaseQwenLocked()
+                releaseFastEngineLocked()
+                releaseCustomVitsEngineLocked()
+
+                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
+                val rootDir = File(modelDir)
+                val loaded: CustomVitsBackend? = if (CustomVitsWithBertEngine.isSupportedDir(rootDir)) {
+                    CustomVitsWithBertEngine.load(modelDir)
+                        ?: CustomVitsTtsEngine.load(modelDir, resolvedType)
+                } else {
+                    CustomVitsTtsEngine.load(modelDir, resolvedType)
+                }
+                if (loaded != null) {
+                    customVitsEngine = loaded
+                    loadedCustomVitsDir = modelDir
+                    loadedCustomVitsType = resolvedType
+                    engineMode = EngineMode.CUSTOM_VITS
+                    resetIdleTimer()
+                    return true
+                }
+                engineMode = EngineMode.NONE
+                return false
+            }
+        }
+
+        override fun getActiveSampleRate(): Int {
+            return when (engineMode) {
+                EngineMode.CUSTOM_VITS -> customVitsEngine?.sampleRate ?: 44100
+                EngineMode.FAST_CLONE, EngineMode.QWEN, EngineMode.NONE -> OpenVoiceDsp.OUTPUT_SR
+            }
+        }
+
+        override fun getActiveSpeakerCount(): Int {
+            return when (engineMode) {
+                EngineMode.CUSTOM_VITS -> customVitsEngine?.numSpeakers ?: 1
+                else -> 1
+            }
+        }
+
+        override fun isBertCustomVitsActive(): Boolean {
+            return engineMode == EngineMode.CUSTOM_VITS && (customVitsEngine?.isBertEngine == true)
+        }
+
         override fun extractVoiceLatents(
             refWav24kPath: String,
             outSpkEmbPath: String,
@@ -170,6 +237,11 @@ class TtsDaemonService : Service() {
         ): Boolean {
             mainHandler.removeCallbacks(idleKillRunnable)
             synchronized(engineLock) {
+                if (engineMode == EngineMode.CUSTOM_VITS) {
+                    // 单阶段定制 VITS 模型已固化目标音色，无需提取参考音频声纹
+                    resetIdleTimer()
+                    return true
+                }
                 val pcm = readWavMonoFloat(File(refWav24kPath)) ?: return false
                 val ok = when (engineMode) {
                     EngineMode.FAST_CLONE -> {
@@ -181,6 +253,7 @@ class TtsDaemonService : Service() {
                         if (h == 0L) return false
                         QwenTtsBridge.nativeExtractVoiceRefToFiles(h, pcm, outSpkEmbPath, outRefCodesPath)
                     }
+                    EngineMode.CUSTOM_VITS -> true
                     EngineMode.NONE -> false
                 }
                 resetIdleTimer()
@@ -199,10 +272,84 @@ class TtsDaemonService : Service() {
             repPenalty: Float,
             callback: ITtsStreamCallback
         ) {
+            synthesizeStreamWithSpeed(
+                text,
+                langCode,
+                spkEmbPath,
+                refCodesPath,
+                refText,
+                fallbackWav24kPath,
+                maxTokens,
+                repPenalty,
+                1.0f,
+                callback
+            )
+        }
+
+        override fun synthesizeStreamWithSpeed(
+            text: String,
+            langCode: String,
+            spkEmbPath: String?,
+            refCodesPath: String?,
+            refText: String?,
+            fallbackWav24kPath: String?,
+            maxTokens: Int,
+            repPenalty: Float,
+            speed: Float,
+            callback: ITtsStreamCallback
+        ) {
+            synthesizeStreamWithSpeedAndSpeaker(
+                text,
+                langCode,
+                spkEmbPath,
+                refCodesPath,
+                refText,
+                fallbackWav24kPath,
+                maxTokens,
+                repPenalty,
+                speed,
+                0,
+                callback
+            )
+        }
+
+        override fun synthesizeStreamWithSpeedAndSpeaker(
+            text: String,
+            langCode: String,
+            spkEmbPath: String?,
+            refCodesPath: String?,
+            refText: String?,
+            fallbackWav24kPath: String?,
+            maxTokens: Int,
+            repPenalty: Float,
+            speed: Float,
+            speakerId: Int,
+            callback: ITtsStreamCallback
+        ) {
             mainHandler.removeCallbacks(idleKillRunnable)
             worker.execute {
                 try {
                     when (engineMode) {
+                        EngineMode.CUSTOM_VITS -> {
+                            val ce = customVitsEngine
+                            if (ce == null) {
+                                callback.onComplete(-1, "定制 VITS 语音引擎尚未加载")
+                                return@execute
+                            }
+                            val st = ce.synthesizeStream(
+                                text = text,
+                                speed = speed,
+                                speakerId = speakerId,
+                                onAudioChunk = { samples ->
+                                    runCatching { callback.onPcmChunk(samples) }.getOrDefault(false)
+                                }
+                            )
+                            val err = if (st != 0) {
+                                if (ce.isBertEngine) CustomVitsWithBertEngine.lastError else CustomVitsTtsEngine.lastError
+                            } else ""
+                            runCatching { callback.onComplete(st, err) }
+                        }
+
                         EngineMode.FAST_CLONE -> {
                             val fe = fastEngine
                             if (fe == null) {
@@ -267,6 +414,7 @@ class TtsDaemonService : Service() {
         }
 
         override fun cancelCurrent() {
+            customVitsEngine?.cancel()
             fastEngine?.cancel()
             val h = handleRef.get()
             if (h != 0L) QwenTtsBridge.nativeCancel(h)
@@ -278,11 +426,17 @@ class TtsDaemonService : Service() {
 
         override fun getLastError(): String {
             return when (engineMode) {
+                EngineMode.CUSTOM_VITS -> if (customVitsEngine?.isBertEngine == true) {
+                    CustomVitsWithBertEngine.lastError
+                } else {
+                    CustomVitsTtsEngine.lastError
+                }
                 EngineMode.FAST_CLONE -> FastCloneTtsEngine.lastError
                 EngineMode.QWEN -> runCatching { QwenTtsBridge.nativeLastError() }.getOrDefault("")
-                EngineMode.NONE -> FastCloneTtsEngine.lastError.ifBlank {
-                    runCatching { QwenTtsBridge.nativeLastError() }.getOrDefault("")
-                }
+                EngineMode.NONE -> CustomVitsWithBertEngine.lastError
+                    .ifBlank { CustomVitsTtsEngine.lastError }
+                    .ifBlank { FastCloneTtsEngine.lastError }
+                    .ifBlank { runCatching { QwenTtsBridge.nativeLastError() }.getOrDefault("") }
             }
         }
     }
@@ -293,6 +447,7 @@ class TtsDaemonService : Service() {
         mainHandler.removeCallbacks(idleKillRunnable)
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         synchronized(engineLock) {
+            releaseCustomVitsEngineLocked()
             releaseFastEngineLocked()
             releaseQwenLocked()
             engineMode = EngineMode.NONE

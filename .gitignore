@@ -30,3 +30,35 @@ third_party/vulkan-deps/
 *.log
 *.part
 *.tmp
+
+# VoiceForge local runtime artifacts, datasets, models & browser profile (NEVER commit)
+voiceforge_data/
+no/
+voiceforge/.chrome_profile/
+voiceforge/raw_media/
+voiceforge/output/
+voiceforge/manifests/
+voiceforge/**/distill_candidates*.json
+voiceforge/**/eval_suite*.json
+voiceforge/**/__pycache__/
+*.pyc
+__pycache__/
+
+# Global safeguard: never commit training media, datasets, or model weights
+*.wav
+*.m4a
+*.mp3
+*.flac
+*.ogg
+*.mp4
+*.onnx
+*.pth
+*.pt
+*.gguf
+*.npy
+*.npz
+*.jsonl
+*.vpack
+*.tar.gz
+*.tar.bz2
+*.zip

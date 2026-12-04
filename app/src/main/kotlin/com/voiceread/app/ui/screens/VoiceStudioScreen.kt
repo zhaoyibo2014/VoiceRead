@@ -83,6 +83,7 @@ data class PendingPurifiedDraft(
 @Composable
 fun VoiceStudioScreen(
     voices: List<VoiceProfileEntity>,
+    builtInVoices: List<VoiceProfileEntity> = emptyList(),
     recorderState: RecorderUiState,
     isFloatingBallActive: Boolean,
     defaultFullbandRaw: Boolean,
@@ -268,48 +269,129 @@ fun VoiceStudioScreen(
             }
         }
 
-        // 永久本地声线库
+        // 1. 预置离线精调原声（真 BERT 双女声，独立分区展示）
+        if (builtInVoices.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "预置离线精调原声 (${builtInVoices.size})",
+                        color = colors.textPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "真 BERT 韵律 · 0ms 瞬切",
+                        color = colors.accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+            items(builtInVoices, key = { "builtin_${it.id}" }) { voice ->
+                BuiltInVoiceItemCard(voice = voice)
+            }
+        }
+
+        // 2. 本地录制声线 vs 3. 本地上传/导入声线（分区清晰隔离）
+        val recordedVoices = voices.filter { !it.isBuiltIn && it.sourceType != "IMPORT" && it.sourceType != "BUILTIN" }
+        val importedVoices = voices.filter { !it.isBuiltIn && it.sourceType == "IMPORT" }
+
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .padding(top = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "我的本地声线库 (${voices.size})",
+                    text = "本地录制声线 (${recordedVoices.size})",
                     color = colors.textPrimary,
-                    fontSize = 16.sp,
+                    fontSize = 15.5.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "跨全书永久复用",
+                    text = "手机内录 / 麦克风",
                     color = colors.textSecondary,
                     fontSize = 12.sp
                 )
             }
         }
 
-        if (voices.isEmpty()) {
+        if (recordedVoices.isEmpty()) {
             item {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = colors.surface,
                     border = BorderStroke(0.75.dp, colors.hairline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "还没有自定义声线。左右滑动上方卡片选择手机内录、麦克风或导入音视频，提取后即可自定义命名并分配给小说中的旁白与角色。",
+                        text = "暂无本地录制声线。使用上方「手机内录」或「麦克风」即可录制。",
                         color = colors.textSecondary,
-                        fontSize = 13.sp,
-                        lineHeight = 20.sp,
-                        modifier = Modifier.padding(18.dp)
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.padding(14.dp)
                     )
                 }
             }
         } else {
-            items(voices, key = { it.id }) { voice ->
+            items(recordedVoices, key = { it.id }) { voice ->
+                VoiceLibraryItemCard(
+                    voice = voice,
+                    isPlaying = playingPreviewPath == voice.cleanWavPath,
+                    onPlayToggle = { onTogglePreviewAudio(voice.cleanWavPath) },
+                    onEdit = { editingVoice = voice },
+                    onDelete = { onDeleteVoice(voice) }
+                )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "本地上传 / 导入声线 (${importedVoices.size})",
+                    color = colors.textPrimary,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "音视频文件提取",
+                    color = colors.textSecondary,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        if (importedVoices.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.surface,
+                    border = BorderStroke(0.75.dp, colors.hairline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "暂无本地导入声线。划动上方卡片到「导入本地音视频」即可上传提取。",
+                        color = colors.textSecondary,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+        } else {
+            items(importedVoices, key = { it.id }) { voice ->
                 VoiceLibraryItemCard(
                     voice = voice,
                     isPlaying = playingPreviewPath == voice.cleanWavPath,
@@ -734,6 +816,70 @@ private fun DraftSaveCard(
                         Text("永久保存到声线库", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BuiltInVoiceItemCard(voice: VoiceProfileEntity) {
+    val colors = LocalVoiceReadColors.current
+    val sidLabel = if (voice.id.endsWith("sid1")) "SID 1" else "SID 0"
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = colors.accentSoft.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(colors.accent.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = voice.customName.take(1),
+                    color = colors.accent,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = voice.customName,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = colors.accent.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = "预置精调 · $sidLabel",
+                            color = colors.accent,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "♀ 女声 · 44.1kHz 原生直出 · 剧本拆声自动可用",
+                    color = colors.textSecondary,
+                    fontSize = 11.5.sp
+                )
             }
         }
     }
