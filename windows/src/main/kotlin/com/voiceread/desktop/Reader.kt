@@ -128,6 +128,8 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
                 return true
             }
         }
+        books.transferHandler = rootPane.transferHandler
+        lines.transferHandler = rootPane.transferHandler
         books.addListSelectionListener {
             if (!it.valueIsAdjusting && !updating) books.selectedValue?.let { f -> open(f) }
         }

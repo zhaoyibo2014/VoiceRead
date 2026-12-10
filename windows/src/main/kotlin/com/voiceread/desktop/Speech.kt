@@ -21,15 +21,26 @@ internal class SystemVoice : AutoCloseable {
         "-EncodedCommand", encoded).redirectError(ProcessBuilder.Redirect.INHERIT).start()
     private val input = process.outputStream.bufferedWriter(Charsets.US_ASCII)
     private val output = process.inputStream.bufferedReader(Charsets.US_ASCII)
-    val voiceNames: List<String> = try {
-        decode(checkNotNull(output.readLine()) { "系统语音无法启动，请在 Windows 中安装语音包。" }).split('|')
+    private val voices = try {
+        decode(checkNotNull(output.readLine()) { "系统语音无法启动，请在 Windows 中安装语音包。" }).lines().map { it.split('\t', limit = 2) }
     } catch (error: Exception) {
         close()
         throw error
     }
 
-    fun render(text: String, sid: Int, file: File) {
-        input.write(listOf(sid.toString(), encode(file.absolutePath), encode(text)).joinToString(" "))
+    fun select(text: String, sid: Int): Int {
+        val chinese = text.any { it in '\u3400'..'\u9fff' }
+        val language = if (chinese) "zh" else "en"
+        val matches = voices.indices.filter { voices[it].first().startsWith(language, ignoreCase = true) }
+        if (matches.isNotEmpty()) return matches[sid % matches.size]
+        check(!chinese) { "请安装 Windows 中文桌面语音，或在「朗读音色」导入本地模型包。" }
+        return sid % voices.size
+    }
+
+    fun name(index: Int): String = voices[index].joinToString("-")
+
+    fun render(text: String, voiceIndex: Int, file: File) {
+        input.write(listOf(voiceIndex.toString(), encode(file.absolutePath), encode(text)).joinToString(" "))
         input.newLine()
         input.flush()
         val reply = output.readLine() ?: error("Windows 语音进程已退出。")
@@ -109,9 +120,11 @@ internal class Voices(private val home: File) : AutoCloseable {
 
     fun wav(text: String, sid: Int, modelPath: String): File {
         val useModel = modelPath.isNotEmpty() && text.any { it in '\u4e00'..'\u9fff' }
+        var voiceIndex = 0
         val voice = if (useModel) File(modelPath).name + "-" + sid else {
             val active = system ?: SystemVoice().also { system = it }
-            "windows-" + active.voiceNames[sid % active.voiceNames.size]
+            voiceIndex = active.select(text, sid)
+            "windows-" + active.name(voiceIndex)
         }
         val target = File(cache, digest(("1|" + voice + "|" + text).toByteArray()) + ".wav")
         if (target.isFile && target.length() > 44) {
@@ -121,7 +134,7 @@ internal class Voices(private val home: File) : AutoCloseable {
         val tmp = Files.createTempFile(cache.toPath(), "voice-", ".tmp").toFile()
         try {
             if (useModel) renderModel(model(modelPath), text, sid, tmp)
-            else system!!.render(text, sid, tmp)
+            else system!!.render(text, voiceIndex, tmp)
             check(tmp.length() > 44) { "语音引擎没有生成音频，请检查系统语音或模型包。" }
             Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally { tmp.delete() }

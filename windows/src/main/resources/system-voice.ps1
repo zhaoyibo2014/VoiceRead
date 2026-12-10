@@ -10,12 +10,12 @@ function Encode([string] $value) {
 function Decode([string] $value) {
     [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($value))
 }
-[Console]::WriteLine((Encode (($voices | ForEach-Object Name) -join '|')))
+[Console]::WriteLine((Encode (($voices | ForEach-Object { $_.Culture.Name + [char]9 + $_.Name }) -join [char]10)))
 try {
     while ($null -ne ($request = [Console]::ReadLine())) {
         try {
             $fields = $request.Split(' ')
-            $index = [int]$fields[0] % $voices.Count
+            $index = [int]$fields[0]
             $synth.SelectVoice($voices[$index].Name)
             $synth.SetOutputToWaveFile((Decode $fields[1]))
             try { $synth.Speak((Decode $fields[2])) }
