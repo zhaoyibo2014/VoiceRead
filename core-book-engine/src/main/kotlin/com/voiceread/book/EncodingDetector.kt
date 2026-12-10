@@ -3,6 +3,7 @@ package com.voiceread.book
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.CharBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 
@@ -28,38 +29,15 @@ object EncodingDetector {
             return Charsets.UTF_16BE
         }
         // 2. 严格 UTF-8 解码校验（截断末尾不完整多字节边界避免误判）
-        val safeLen = findSafeUtf8End(bytes)
         val utf8Decoder = Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
         return try {
-            utf8Decoder.decode(ByteBuffer.wrap(bytes, 0, safeLen))
+            val result = utf8Decoder.decode(ByteBuffer.wrap(bytes), CharBuffer.allocate(len), file.length() == len.toLong())
+            if (result.isError) result.throwException()
             Charsets.UTF_8
         } catch (_: Exception) {
             runCatching { Charset.forName("GB18030") }.getOrElse { Charset.forName("GBK") }
         }
-    }
-
-    private fun findSafeUtf8End(bytes: ByteArray): Int {
-        var end = bytes.size
-        // 最多回退 3 字节避开被采样切半的 UTF-8 多字节字符
-        var back = 0
-        while (end > 0 && back < 4 && (bytes[end - 1].toInt() and 0xC0) == 0x80) {
-            end--
-            back++
-        }
-        if (end > 0 && (bytes[end - 1].toInt() and 0x80) != 0) {
-            val lead = bytes[end - 1].toInt() and 0xFF
-            val expectedLen = when {
-                (lead and 0xE0) == 0xC0 -> 2
-                (lead and 0xF0) == 0xE0 -> 3
-                (lead and 0xF8) == 0xF0 -> 4
-                else -> 1
-            }
-            if (back + 1 < expectedLen) {
-                end--
-            }
-        }
-        return end.coerceAtLeast(1)
     }
 }

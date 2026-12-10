@@ -3,7 +3,8 @@ package com.voiceread.tts
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
-import android.util.Log
+import java.util.logging.Level
+import java.util.logging.Logger
 import com.voiceread.tts.g2p.MeloChineseG2P
 import java.io.File
 import java.nio.FloatBuffer
@@ -48,7 +49,7 @@ internal class CustomVitsWithBertEngine private constructor(
     override val isBertEngine: Boolean = true
 
     companion object {
-        private const val TAG = "VoiceReadBertVits"
+        private val log = Logger.getLogger("VoiceReadBertVits")
         private const val BERT_DIM = 768
         private const val BASE_LENGTH_SCALE = 1.05f
         private const val DEFAULT_NOISE_SCALE = 0.45f
@@ -91,14 +92,13 @@ internal class CustomVitsWithBertEngine private constructor(
         fun load(modelDirPath: String): CustomVitsWithBertEngine? {
             lastError = ""
             val t0 = System.currentTimeMillis()
-            runCatching { QwenTtsBridge.nativePinPerfCores() }
 
             val root = File(modelDirPath)
             val bertFile = resolveBertModelFile(root)
             val vitsFile = resolveVitsModelFile(root)
             if (bertFile == null || vitsFile == null) {
                 lastError = "真 BERT 引擎缺少 bert_zh_int8.onnx 或 VITS ONNX 权重"
-                Log.e(TAG, lastError)
+                log.severe(lastError)
                 return null
             }
 
@@ -138,15 +138,14 @@ internal class CustomVitsWithBertEngine private constructor(
                     meta["n_speakers"]?.toIntOrNull()?.takeIf { it in 1..64 } ?: 2
                 }
 
-                Log.i(
-                    TAG,
+                log.info(
                     "Loaded CustomVitsWithBert in ${System.currentTimeMillis() - t0} ms " +
                         "(g2p=${g2pMs}ms) | sr=$sr speakers=$nSpk vits=${vitsFile.name} bert=${bertFile.name}"
                 )
                 CustomVitsWithBertEngine(root, g2p, env, bertSess!!, vitsSess!!, sr, nSpk)
             } catch (t: Throwable) {
                 lastError = t.message ?: "真 BERT VITS 引擎初始化失败"
-                Log.e(TAG, "CustomVitsWithBert load failed", t)
+                log.log(Level.SEVERE, "CustomVitsWithBert load failed", t)
                 runCatching { bertSess?.close() }
                 runCatching { vitsSess?.close() }
                 null
@@ -182,7 +181,7 @@ internal class CustomVitsWithBertEngine private constructor(
             val seqLen = g2pRes.phoneIds.size
             val bertLen = g2pRes.bertInputIds.size
             if (seqLen <= 2 || bertLen <= 2) {
-                Log.w(TAG, "Empty G2P output for text='${cleanText.take(24)}'")
+                log.warning("Empty G2P output for text='${cleanText.take(24)}'")
                 return 0
             }
 
@@ -227,7 +226,7 @@ internal class CustomVitsWithBertEngine private constructor(
                 }
             }
             if (pos != seqLen) {
-                Log.w(TAG, "word2ph sum ($pos) != phoneLen ($seqLen) for '${cleanText.take(24)}'")
+                log.warning("word2ph sum ($pos) != phoneLen ($seqLen) for '${cleanText.take(24)}'")
             }
 
             // 3. Run MeloTTS FP32 VITS -> [1, 1, T]
@@ -270,7 +269,7 @@ internal class CustomVitsWithBertEngine private constructor(
             if (cancelFlag.get()) return -5
 
             if (rawAudio.isEmpty()) {
-                Log.w(TAG, "CustomVitsWithBert produced empty audio for '${cleanText.take(24)}'")
+                log.warning("CustomVitsWithBert produced empty audio for '${cleanText.take(24)}'")
                 return 0
             }
 
@@ -286,8 +285,7 @@ internal class CustomVitsWithBertEngine private constructor(
             val elapsedMs = System.currentTimeMillis() - t0
             val audioSec = shaped.size.toFloat() / sampleRate.toFloat()
             val rtf = if (audioSec > 0.01f) (elapsedMs / 1000f) / audioSec else 0f
-            Log.i(
-                TAG,
+            log.info(
                 String.format(
                     "[BertVitsPerf] sid=%d chars=%d unk=%d speed=%.2f sr=%d total=%dms (bert=%dms vits=%dms) audio=%.2fs RTF=%.3f",
                     safeSid, cleanText.length, g2pRes.bertUnkCount, safeSpeed, sampleRate, elapsedMs, bertMs, vitsMs, audioSec, rtf
@@ -307,7 +305,7 @@ internal class CustomVitsWithBertEngine private constructor(
         } catch (t: Throwable) {
             if (cancelFlag.get()) return -5
             lastError = t.message ?: "真 BERT VITS 合成异常"
-            Log.e(TAG, "CustomVitsWithBert synthesize failed", t)
+            log.log(Level.SEVERE, "CustomVitsWithBert synthesize failed", t)
             -2
         }
     }

@@ -17,6 +17,8 @@
   </p>
 </div>
 
+**Windows x64 桌面版** · [下载安装程序](https://github.com/zhaoyibo2014/VoiceRead/releases/tag/windows-v1.0.0) · [使用与编译说明](windows/README.md)
+
 ---
 
 **「声阅 / VoiceRead」**是一款专为 Android ARM64 手机打造的 **100% 离线 AI 声音克隆有声书应用**：导入任意本地 **EPUB / TXT** 电子书，用你采集或导入的几秒钟声音样本，即可完全断网生成**多人分角色演播有声剧**——无云端 API、无会员订阅、声音样本永不上传。

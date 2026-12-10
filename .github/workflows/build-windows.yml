@@ -1,0 +1,46 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'windows/**'
+      - 'core-book-engine/**'
+      - 'core-cast-analyzer/**'
+      - 'core-tts-native/src/main/kotlin/**'
+      - '.github/workflows/build-windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the installer
+        run: ./windows/package.ps1
+      - name: Install the EXE and exercise the installed application
+        shell: pwsh
+        run: |
+          $installer = (Get-Item windows/build/release/*.exe).FullName
+          $dest = Join-Path $env:RUNNER_TEMP 'VoiceRead installed'
+          $setup = Start-Process $installer -ArgumentList @('/VERYSILENT','/NORESTART',('/DIR="' + $dest + '"')) -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
+          $report = Join-Path $env:RUNNER_TEMP 'voice-check.txt'
+          $app = Start-Process (Join-Path $dest 'VoiceRead.exe') -ArgumentList @('--verify-install',('"' + $report + '"')) -PassThru
+          if (!$app.WaitForExit(120000)) { $app.Kill(); throw 'Installed app timed out' }
+          $result = Get-Content $report -Raw
+          Write-Host $result
+          if ($app.ExitCode -ne 0 -or !$result.StartsWith('PASS:')) { throw 'Installed app verification failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceRead-Windows-x64
+          path: windows/build/release/*.exe
+          if-no-files-found: error

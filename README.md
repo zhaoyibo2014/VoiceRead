@@ -17,6 +17,8 @@
   </p>
 </div>
 
+**Windows x64** · [Download the desktop installer](https://github.com/zhaoyibo2014/VoiceRead/releases/tag/windows-v1.0.0) · [Usage and build instructions](windows/README.md)
+
 ---
 
 **VoiceRead (声阅)** turns any local **EPUB / TXT** book into a multi-character voiced audiobook using **100% offline on-device AI voice cloning** — no cloud APIs, no subscriptions, no internet required after downloading models, and zero voice data ever leaves your phone.

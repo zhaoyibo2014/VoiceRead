@@ -194,6 +194,7 @@ class TtsDaemonService : Service() {
                 runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
                 val rootDir = File(modelDir)
                 val loaded: CustomVitsBackend? = if (CustomVitsWithBertEngine.isSupportedDir(rootDir)) {
+                    runCatching { QwenTtsBridge.nativePinPerfCores() }
                     CustomVitsWithBertEngine.load(modelDir)
                         ?: CustomVitsTtsEngine.load(modelDir, resolvedType)
                 } else {
