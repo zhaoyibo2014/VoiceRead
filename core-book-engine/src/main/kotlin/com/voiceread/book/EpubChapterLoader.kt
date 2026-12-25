@@ -30,11 +30,11 @@ object EpubChapterLoader {
     fun index(file: File, fallbackTitle: String = file.nameWithoutExtension): IndexedEpubBook {
         ZipFile(file).use { zip ->
             val containerEntry = zip.getEntry("META-INF/container.xml")
-                ?: return IndexedEpubBook(fallbackTitle, "未知作者", "", null, emptyList())
+                ?: return IndexedEpubBook(fallbackTitle, tr("未知作者", "Unknown author"), "", null, emptyList())
             val opfPath = parseOpfPath(zip.getInputStream(containerEntry))
-                ?: return IndexedEpubBook(fallbackTitle, "未知作者", "", null, emptyList())
+                ?: return IndexedEpubBook(fallbackTitle, tr("未知作者", "Unknown author"), "", null, emptyList())
             val opfEntry = zip.getEntry(opfPath)
-                ?: return IndexedEpubBook(fallbackTitle, "未知作者", "", null, emptyList())
+                ?: return IndexedEpubBook(fallbackTitle, tr("未知作者", "Unknown author"), "", null, emptyList())
 
             val opfDir = opfPath.substringBeforeLast('/', "")
             val doc = DocumentBuilderFactory.newInstance().apply {
@@ -46,7 +46,7 @@ object EpubChapterLoader {
                 ?: fallbackTitle
             val author = firstTagText(doc.documentElement, "dc:creator")
                 ?: firstTagText(doc.documentElement, "creator")
-                ?: "未知作者"
+                ?: tr("未知作者", "Unknown author")
             val synopsis = (firstTagText(doc.documentElement, "dc:description") ?: "").take(180)
 
             val manifest = HashMap<String, String>()
@@ -79,7 +79,7 @@ object EpubChapterLoader {
                 val chTitle = TITLE_TAG_REGEX.find(htmlHead)?.groupValues?.getOrNull(1)
                     ?.let { decodeEntities(STRIP_TAG_REGEX.replace(it, "")).trim() }
                     ?.takeIf { it.isNotEmpty() && it.length <= 45 }
-                    ?: "第 ${chapters.size + 1} 章"
+                    ?: tr("第 ${chapters.size + 1} 章", "Chapter ${chapters.size + 1}")
                 chapters.add(EpubChapterRef(chapters.size, chTitle, path))
             }
 

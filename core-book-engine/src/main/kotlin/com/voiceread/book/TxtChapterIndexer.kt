@@ -117,7 +117,7 @@ object TxtChapterIndexer {
             var idx = 0
             while (pos < totalBytes) {
                 val end = minOf(pos + chunkSize, totalBytes)
-                chapters.add(ChapterIndexEntry(idx, "第 ${idx + 1} 节", pos, end))
+                chapters.add(ChapterIndexEntry(idx, tr("第 ${idx + 1} 节", "Section ${idx + 1}"), pos, end))
                 pos = end
                 idx++
             }
@@ -126,7 +126,7 @@ object TxtChapterIndexer {
         val headText = headSample.toString()
         val metaMatch = TITLE_AUTHOR_REGEX.find(headText)
         val parsedTitle = metaMatch?.groupValues?.getOrNull(1)?.trim()?.ifEmpty { fallbackTitle } ?: fallbackTitle
-        val parsedAuthor = metaMatch?.groupValues?.getOrNull(2)?.trim()?.ifEmpty { "未知作者" } ?: "未知作者"
+        val parsedAuthor = metaMatch?.groupValues?.getOrNull(2)?.trim()?.ifEmpty { tr("未知作者", "Unknown author") } ?: tr("未知作者", "Unknown author")
         val synopsis = extractSynopsis(headText)
 
         return IndexedTxtBook(

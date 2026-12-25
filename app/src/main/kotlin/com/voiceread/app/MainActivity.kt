@@ -106,6 +106,7 @@ import com.voiceread.app.ui.screens.VoiceStudioScreen
 import com.voiceread.app.ui.theme.LocalVoiceReadColors
 import com.voiceread.app.ui.theme.ReaderThemeMode
 import com.voiceread.app.ui.theme.VoiceReadTheme
+import com.voiceread.book.tr
 import com.voiceread.cast.ScriptLine
 import com.voiceread.purify.PurifySubprocessService
 import kotlinx.coroutines.Dispatchers
@@ -117,9 +118,9 @@ import java.io.FileOutputStream
 import java.util.UUID
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
-    BOOKSHELF("书架", Icons.Rounded.AutoStories),
-    STUDIO("声线", Icons.Rounded.GraphicEq),
-    MODELS("模型", Icons.Rounded.Memory)
+    BOOKSHELF(tr("书架", "Library"), Icons.Rounded.AutoStories),
+    STUDIO(tr("声线", "Voices"), Icons.Rounded.GraphicEq),
+    MODELS(tr("模型", "Models"), Icons.Rounded.Memory)
 }
 
 private sealed interface SubRoute {
@@ -165,7 +166,7 @@ class MainActivity : ComponentActivity() {
         val target = pendingPermTarget
         pendingPermTarget = null
         if (!micGranted) {
-            emitMessage("需要麦克风权限才能录声，请在弹窗中允许")
+            emitMessage(tr("需要麦克风权限才能录声，请在弹窗中允许", "Microphone permission is needed to record. Please allow it in the prompt."))
             return@registerForActivityResult
         }
         when (target) {
@@ -193,7 +194,7 @@ class MainActivity : ComponentActivity() {
                 moveTaskToBack(true)
             }
         } else {
-            emitMessage("已取消内录确认，可左滑切换「麦克风」或「导入文件」")
+            emitMessage(tr("已取消内录确认，可左滑切换「麦克风」或「导入文件」", "Internal capture cancelled. Swipe to “Microphone” or “Import file” instead."))
         }
     }
 
@@ -203,7 +204,7 @@ class MainActivity : ComponentActivity() {
         if (Settings.canDrawOverlays(this)) {
             startFloatingBallService()
         } else {
-            emitMessage("未开启悬浮窗权限，你仍可直接点击界面按钮录声")
+            emitMessage(tr("未开启悬浮窗权限，你仍可直接点击界面按钮录声", "Overlay permission is off. You can still record with the on-screen button."))
         }
     }
 
@@ -243,7 +244,7 @@ class MainActivity : ComponentActivity() {
                     val rawPath = recState.lastCapturedFilePath
                     if (!rawPath.isNullOrBlank() && !isPurifyingState.value) {
                         val srcType = recState.lastCapturedSource ?: "MIC"
-                        VoiceRecorderService.consumeCapturedResult("正在独立进程净化人声并识别男女声…")
+                        VoiceRecorderService.consumeCapturedResult(tr("正在独立进程净化人声并识别男女声…", "Cleaning the recording and detecting the voice type…"))
                         launchPurifySubprocess(File(rawPath), srcType)
                     }
                 }
@@ -378,7 +379,7 @@ class MainActivity : ComponentActivity() {
     private fun toggleFloatingBall(preferInternal: Boolean) {
         if (FloatingRecorderService.isOverlayRunning.value) {
             startService(Intent(this, FloatingRecorderService::class.java).setAction(FloatingRecorderService.ACTION_HIDE))
-            emitMessage("已收起桌面悬浮球")
+            emitMessage(tr("已收起桌面悬浮球", "Floating recorder hidden"))
             return
         }
         VoiceRecorderService.setPreferInternalCapture(this, preferInternal)
@@ -387,7 +388,7 @@ class MainActivity : ComponentActivity() {
 
     private fun ensureOverlayAndShowFloatingBall() {
         if (!Settings.canDrawOverlays(this)) {
-            emitMessage("请开启「显示在其他应用的上层」以使用桌面悬浮球")
+            emitMessage(tr("请开启「显示在其他应用的上层」以使用桌面悬浮球", "Enable “Display over other apps” to use the floating recorder"))
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:$packageName")
@@ -403,7 +404,7 @@ class MainActivity : ComponentActivity() {
             this,
             Intent(this, FloatingRecorderService::class.java).setAction(FloatingRecorderService.ACTION_SHOW)
         )
-        emitMessage("桌面悬浮球已开启，切去任意 App 随时点红点录声")
+        emitMessage(tr("桌面悬浮球已开启，切去任意 App 随时点红点录声", "Floating recorder on. Switch to any app and tap the red dot to record."))
     }
 
     private fun startMicRecorderService() {
@@ -420,20 +421,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleImportBookUri(uri: Uri) {
-        val displayName = resolveDisplayName(uri) ?: "未命名小说.txt"
+        val displayName = resolveDisplayName(uri) ?: tr("未命名小说.txt", "Untitled book.txt")
         val ext = displayName.substringAfterLast('.', "").lowercase()
         if (ext.isNotEmpty() && ext !in setOf("txt", "epub")) {
-            emitMessage("目前专注支持 TXT 与 EPUB 电子书（暂不解析 .$ext）")
+            emitMessage(tr("目前专注支持 TXT 与 EPUB 电子书（暂不解析 .$ext）", "Only TXT and EPUB books are supported (.$ext files can't be read yet)"))
             return
         }
         lifecycleScope.launch {
             isImportingBookState.value = true
-            importBookStatusState.value = "正在流式建章并自动扫描《${displayName.substringBeforeLast('.')}》主要人物…"
+            importBookStatusState.value = tr("正在流式建章并自动扫描《${displayName.substringBeforeLast('.')}》主要人物…", "Indexing chapters and scanning characters in “${displayName.substringBeforeLast('.')}”…")
             try {
                 val book = appInstance.repository.importBookFromUri(uri, displayName)
-                emitMessage("已导入《${book.title}》（共 ${book.totalChapters} 章），角色已就绪")
+                emitMessage(tr("已导入《${book.title}》（共 ${book.totalChapters} 章），角色已就绪", "Imported “${book.title}” (${book.totalChapters} chapters). Cast is ready."))
             } catch (t: Throwable) {
-                emitMessage("导入失败：${t.message ?: t.javaClass.simpleName}")
+                emitMessage(tr("导入失败：${t.message ?: t.javaClass.simpleName}", "Import failed: ${t.message ?: t.javaClass.simpleName}"))
             } finally {
                 isImportingBookState.value = false
                 importBookStatusState.value = ""
@@ -452,30 +453,30 @@ class MainActivity : ComponentActivity() {
                     val dst = File(dir, "imp_${System.currentTimeMillis()}.$ext")
                     contentResolver.openInputStream(uri)?.use { input ->
                         FileOutputStream(dst).use { output -> input.copyTo(output) }
-                    } ?: error("无法读取该音视频文件")
+                    } ?: error(tr("无法读取该音视频文件", "Can't read that audio/video file"))
                     dst
                 }
                 launchPurifySubprocess(tempFile, "IMPORT")
             } catch (t: Throwable) {
                 isPurifyingState.value = false
-                emitMessage("音视频导入失败：${t.message}")
+                emitMessage(tr("音视频导入失败：${t.message}", "Audio/video import failed: ${t.message}"))
             }
         }
     }
 
     private fun handleImportCustomVitsZipUri(uri: Uri) {
         lifecycleScope.launch {
-            emitMessage("正在导入并校验专属定制模型包…")
+            emitMessage(tr("正在导入并校验专属定制模型包…", "Importing and verifying the custom model pack…"))
             val result = withContext(Dispatchers.IO) {
                 contentResolver.openInputStream(uri)?.use { input ->
                     appInstance.modelManager.importCustomVitsZip(input)
-                } ?: Result.failure(IllegalStateException("无法读取所选压缩包文件"))
+                } ?: Result.failure(IllegalStateException(tr("无法读取所选压缩包文件", "Can't read the selected zip file")))
             }
             if (result.isSuccess) {
                 appInstance.playbackController.releaseTtsMemoryNow()
-                emitMessage("专属定制离线引擎导入成功，已自动启用")
+                emitMessage(tr("专属定制离线引擎导入成功，已自动启用", "Custom engine imported and enabled"))
             } else {
-                emitMessage("模型包导入失败：${result.exceptionOrNull()?.message ?: "未知错误"}")
+                emitMessage(tr("模型包导入失败：${result.exceptionOrNull()?.message ?: "未知错误"}", "Model pack import failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"))
             }
         }
     }
@@ -517,13 +518,13 @@ class MainActivity : ComponentActivity() {
                         durationSec = durationSec,
                         sourceType = sourceType
                     )
-                    emitMessage("声线提取完成（${elapsedMs}ms），请试听并命名保存")
-                    VoiceRecorderService.consumeCapturedResult("提取完成，请在下方试听并保存")
+                    emitMessage(tr("声线提取完成（${elapsedMs}ms），请试听并命名保存", "Voice extracted (${elapsedMs} ms). Preview it, then name and save."))
+                    VoiceRecorderService.consumeCapturedResult(tr("提取完成，请在下方试听并保存", "Done. Preview and save below."))
                 } else {
                     outDir.deleteRecursively()
-                    val err = resultData?.getString(PurifySubprocessService.KEY_ERROR_MSG) ?: "声线净化异常"
-                    emitMessage("净化失败：$err")
-                    VoiceRecorderService.consumeCapturedResult("轻点按钮开始采集声线")
+                    val err = resultData?.getString(PurifySubprocessService.KEY_ERROR_MSG) ?: tr("声线净化异常", "Voice cleanup failed")
+                    emitMessage(tr("净化失败：$err", "Cleanup failed: $err"))
+                    VoiceRecorderService.consumeCapturedResult(tr("轻点按钮开始采集声线", "Tap the button to capture a voice"))
                 }
             }
         }
@@ -548,14 +549,14 @@ class MainActivity : ComponentActivity() {
         }.onFailure { t ->
             isPurifyingState.value = false
             outDir.deleteRecursively()
-            VoiceRecorderService.consumeCapturedResult("请回到声阅界面后重试")
-            emitMessage("启动净化进程失败：${t.message}")
+            VoiceRecorderService.consumeCapturedResult(tr("请回到声阅界面后重试", "Return to VoiceRead and try again"))
+            emitMessage(tr("启动净化进程失败：${t.message}", "Couldn't start cleanup: ${t.message}"))
         }
     }
 
     private fun togglePreviewAudio(path: String) {
         if (path.isBlank() || !File(path).isFile) {
-            emitMessage("音频文件不存在")
+            emitMessage(tr("音频文件不存在", "Audio file not found"))
             return
         }
         if (playingPreviewPathState.value == path) {
@@ -579,7 +580,7 @@ class MainActivity : ComponentActivity() {
             playingPreviewPathState.value = path
         }.onFailure {
             stopPreviewAudio()
-            emitMessage("无法试听该音频：${it.message}")
+            emitMessage(tr("无法试听该音频：${it.message}", "Can't preview this audio: ${it.message}"))
         }
     }
 
@@ -709,7 +710,7 @@ class MainActivity : ComponentActivity() {
                                         appInstance.playbackController.stopPlaybackOnly()
                                     }
                                     appInstance.repository.deleteBook(book)
-                                    emitMessage("已从书架移除《${book.title}》")
+                                    emitMessage(tr("已从书架移除《${book.title}》", "Removed “${book.title}” from your library"))
                                 }
                             },
                             onStartInternal = {
@@ -754,10 +755,10 @@ class MainActivity : ComponentActivity() {
                                         )
                                         pendingBindState.value = null
                                         subRouteState.value = SubRoute.CastMapping(bind.bookId, bind.returnToReader)
-                                        emitMessage("已保存「$name」并自动绑定给「${bind.characterName}」")
+                                        emitMessage(tr("已保存「$name」并自动绑定给「${bind.characterName}」", "Saved “$name” and assigned it to “${bind.characterName}”"))
                                     } else {
-                                        val modeTag = if (useFullbandRaw) "24kHz 原声" else "降噪干声"
-                                        emitMessage("声线「$name」（$modeTag）已永久存入本地声线库")
+                                        val modeTag = if (useFullbandRaw) tr("24kHz 原声", "24 kHz original") else tr("降噪干声", "Denoised")
+                                        emitMessage(tr("声线「$name」（$modeTag）已永久存入本地声线库", "Voice “$name” ($modeTag) saved to your library"))
                                     }
                                 }
                             },
@@ -769,14 +770,14 @@ class MainActivity : ComponentActivity() {
                             onEditVoiceMeta = { id, name, gender, refText ->
                                 scope.launch {
                                     appInstance.repository.updateVoiceMeta(id, name, gender, refText)
-                                    emitMessage("已更新声线「$name」")
+                                    emitMessage(tr("已更新声线「$name」", "Updated voice “$name”"))
                                 }
                             },
                             onDeleteVoice = { voice ->
                                 scope.launch {
                                     if (playingPreviewPathState.value == voice.cleanWavPath) stopPreviewAudio()
                                     appInstance.repository.deleteVoiceProfile(voice)
-                                    emitMessage("已删除声线「${voice.customName}」")
+                                    emitMessage(tr("已删除声线「${voice.customName}」", "Deleted voice “${voice.customName}”"))
                                 }
                             },
                             onToggleMirror = { appInstance.modelManager.setUseMirror(it) },
@@ -784,7 +785,7 @@ class MainActivity : ComponentActivity() {
                                 appInstance.modelManager.selectActiveTtsEngine(packId)
                                 appInstance.playbackController.releaseTtsMemoryNow()
                                 val label = com.voiceread.app.service.ModelDownloadManager.displayNameForEngine(packId)
-                                emitMessage("已切换至 $label，下次点击朗读即刻生效")
+                                emitMessage(tr("已切换至 $label，下次点击朗读即刻生效", "Switched to $label. Applies the next time you press play."))
                             },
                             onDownloadPack = { packId ->
                                 scope.launch { appInstance.modelManager.downloadPack(packId) }
@@ -796,17 +797,17 @@ class MainActivity : ComponentActivity() {
                             },
                             onDeletePack = { packId ->
                                 appInstance.modelManager.deletePack(packId)
-                                emitMessage("已清理本地模型文件")
+                                emitMessage(tr("已清理本地模型文件", "Model files deleted"))
                             },
                             onReleaseTtsMemory = {
                                 appInstance.playbackController.releaseTtsMemoryNow()
-                                emitMessage("已销毁 :tts 推理子进程，内存已归还系统")
+                                emitMessage(tr("已销毁 :tts 推理子进程，内存已归还系统", "Speech engine stopped and its memory released"))
                             },
                             onClearAudioCache = {
                                 scope.launch(Dispatchers.IO) {
                                     appInstance.audioCache.clearAllCache()
                                 }
-                                emitMessage("已清空本地章节音频缓存")
+                                emitMessage(tr("已清空本地章节音频缓存", "Chapter audio cache cleared"))
                             },
                             onOpenPlayingReader = { bid -> subRouteState.value = SubRoute.Reader(bid) },
                             onToggleMiniPause = {
@@ -833,27 +834,27 @@ class MainActivity : ComponentActivity() {
                                 appInstance.modelManager.selectActiveTtsEngine(packId)
                                 appInstance.playbackController.releaseTtsMemoryNow()
                                 val label = com.voiceread.app.service.ModelDownloadManager.displayNameForEngine(packId)
-                                emitMessage("已切换至 $label")
+                                emitMessage(tr("已切换至 $label", "Switched to $label"))
                             },
                             onChangeTheme = { themeModeState.value = it },
                             onChangeLang = { appInstance.playbackController.setLanguageOverride(it) },
                             onChangeSpeed = { spd ->
                                 appInstance.playbackController.setPlaybackSpeed(spd)
-                                emitMessage("朗读语速已切换为 ${spd}x")
+                                emitMessage(tr("朗读语速已切换为 ${spd}x", "Reading speed set to ${spd}x"))
                             },
                             onChangeDspPreset = { presetId ->
                                 appInstance.playbackController.setDspPreset(presetId)
                                 val label = com.voiceread.tts.DspPreset.fromId(presetId).displayName
-                                emitMessage("听感风格已切换为「$label」")
+                                emitMessage(tr("听感风格已切换为「$label」", "Sound profile set to “$label”"))
                             },
                             onChangeCustomVoiceMode = { mode ->
                                 appInstance.playbackController.setCustomVoiceMode(mode)
                                 val label = when (mode) {
-                                    0 -> "清润女声 · 离线原声"
-                                    1 -> "温婉女声 · 离线原声"
-                                    else -> "按剧本角色分配"
+                                    0 -> tr("清润女声 · 离线原声", "Clear female voice · built-in")
+                                    1 -> tr("温婉女声 · 离线原声", "Gentle female voice · built-in")
+                                    else -> tr("按剧本角色分配", "Per-character casting")
                                 }
-                                emitMessage("已切换音色模式：$label")
+                                emitMessage(tr("已切换音色模式：$label", "Voice mode: $label"))
                             }
                         )
                     }
@@ -875,7 +876,7 @@ class MainActivity : ComponentActivity() {
                                 stopPreviewAudio()
                                 subRouteState.value = SubRoute.None
                                 activeTabState.value = MainTab.MODELS
-                                emitMessage("可在下方按需下载「本地 AI 剧本导演」模型包")
+                                emitMessage(tr("可在下方按需下载「本地 AI 剧本导演」模型包", "You can download the “Local AI director” pack below"))
                             },
                             onTogglePreview = { togglePreviewAudio(it) },
                             onGoRecordNewVoice = { charId, charName ->
@@ -966,7 +967,7 @@ class MainActivity : ComponentActivity() {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "录完保存后将自动绑定给角色「${pb.characterName}」",
+                                    text = tr("录完保存后将自动绑定给角色「${pb.characterName}」", "After you save, this voice will be assigned to “${pb.characterName}”"),
                                     color = colors.accent,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -975,7 +976,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.weight(1f)
                                 )
                                 IconButton(onClick = onDismissPendingBind, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Rounded.Close, "取消自动绑定", tint = colors.accent, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.Close, tr("取消自动绑定", "Cancel auto-assign"), tint = colors.accent, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
@@ -1145,7 +1146,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     appInstance.repository.loadChapterScript(targetBook, chIdx)
                 }
-                val chTitle = chapters.getOrNull(chIdx)?.title ?: "第 ${chIdx + 1} 章"
+                val chTitle = chapters.getOrNull(chIdx)?.title ?: tr("第 ${chIdx + 1} 章", "Chapter ${chIdx + 1}")
                 appInstance.playbackController.startChapterPlayback(
                     bookId = targetBook.id,
                     bookTitle = targetBook.title,
@@ -1221,7 +1222,7 @@ class MainActivity : ComponentActivity() {
                 scope.launch {
                     appInstance.repository.overrideLineSpeaker(currentBook.id, activeChapterIdx, lineOrder, charId)
                     scriptReloadToken++
-                    emitMessage("已更新该句台词说话人")
+                    emitMessage(tr("已更新该句台词说话人", "Speaker updated for this line"))
                 }
             },
             onChangeTheme = onChangeTheme,
@@ -1276,8 +1277,8 @@ class MainActivity : ComponentActivity() {
                 scope.launch {
                     appInstance.repository.updateCastMode(currentBook.id, mode)
                     emitMessage(
-                        if (mode == "FAST_ZERO_MODEL") "已切换为「极速零模型」角色拆解引擎"
-                        else "已启用「本地 AI 剧本导演」群戏精修模式"
+                        if (mode == "FAST_ZERO_MODEL") tr("已切换为「极速零模型」角色拆解引擎", "Switched to the fast rule-based cast engine")
+                        else tr("已启用「本地 AI 剧本导演」群戏精修模式", "Local AI director enabled for group scenes")
                     )
                 }
             },
@@ -1285,10 +1286,10 @@ class MainActivity : ComponentActivity() {
             onAutoAssignClick = {
                 scope.launch {
                     if (effectiveVoices.isEmpty()) {
-                        emitMessage("本地声线库为空，请先去「声线」页录一条声线")
+                        emitMessage(tr("本地声线库为空，请先去「声线」页录一条声线", "No voices yet. Record one on the Voices tab first."))
                     } else {
                         appInstance.repository.autoAssignCastVoices(currentBook.id, currentBook.castTopX)
-                        emitMessage("已包含预置精调原声并自动分配 Top-${currentBook.castTopX} 角色声线")
+                        emitMessage(tr("已包含预置精调原声并自动分配 Top-${currentBook.castTopX} 角色声线", "Built-in voices included; voices auto-assigned to the top ${currentBook.castTopX} roles"))
                     }
                 }
             },
@@ -1300,7 +1301,7 @@ class MainActivity : ComponentActivity() {
             },
             onTogglePreviewVoice = onTogglePreview,
             onGoRecordNewVoice = { charId ->
-                val charName = characters.firstOrNull { it.characterId == charId }?.canonicalName ?: "角色"
+                val charName = characters.firstOrNull { it.characterId == charId }?.canonicalName ?: tr("角色", "Character")
                 onGoRecordNewVoice(charId, charName)
             },
             onStartMultiVoiceReading = onStartReading

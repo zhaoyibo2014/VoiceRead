@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voiceread.app.service.PlaybackUiState
 import com.voiceread.app.ui.theme.LocalVoiceReadColors
+import com.voiceread.book.tr
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -218,7 +219,7 @@ fun TopStatusBarPlaybackPill(
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    text = playback.bookTitle.ifBlank { "听书" },
+                    text = playback.bookTitle.ifBlank { tr("听书", "Listen") },
                     color = Color(0xFFFFFDF9),
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
@@ -237,7 +238,7 @@ fun TopStatusBarPlaybackPill(
                 ) {
                     Icon(
                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "播放或暂停",
+                        contentDescription = tr("播放或暂停", "Play or pause"),
                         tint = Color.White,
                         modifier = Modifier.size(12.dp)
                     )
@@ -297,7 +298,7 @@ fun MiniPlayerCapsule(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = playback.bookTitle.ifBlank { "正在听书" },
+                        text = playback.bookTitle.ifBlank { tr("正在听书", "Now playing") },
                         color = colors.textPrimary,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
@@ -324,7 +325,7 @@ fun MiniPlayerCapsule(
                 ) {
                     Icon(
                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "播放或暂停",
+                        contentDescription = tr("播放或暂停", "Play or pause"),
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )

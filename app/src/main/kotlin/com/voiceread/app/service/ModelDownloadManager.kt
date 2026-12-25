@@ -1,6 +1,7 @@
 package com.voiceread.app.service
 
 import android.content.Context
+import com.voiceread.book.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,15 +60,15 @@ class ModelDownloadManager(context: Context) {
         )
 
         fun displayNameForEngine(packId: String): String = when (packId) {
-            PACK_TTS_CUSTOM_VITS -> "专属定制引擎 (44.1kHz)"
-            PACK_TTS_17B_HQ -> "1.7B 旗舰剧场引擎"
-            else -> "离线语音引擎"
+            PACK_TTS_CUSTOM_VITS -> tr("专属定制引擎 (44.1kHz)", "Custom engine (44.1 kHz)")
+            PACK_TTS_17B_HQ -> tr("1.7B 旗舰剧场引擎", "1.7B flagship engine")
+            else -> tr("离线语音引擎", "Offline speech engine")
         }
 
         fun shortLabelForEngine(packId: String): String = when (packId) {
-            PACK_TTS_CUSTOM_VITS -> "专属定制"
-            PACK_TTS_17B_HQ -> "1.7B 旗舰"
-            else -> "本地引擎"
+            PACK_TTS_CUSTOM_VITS -> tr("专属定制", "Custom")
+            PACK_TTS_17B_HQ -> tr("1.7B 旗舰", "1.7B flagship")
+            else -> tr("本地引擎", "Local")
         }
 
         private fun hfFile(
@@ -249,7 +250,7 @@ class ModelDownloadManager(context: Context) {
                     val outFile = File(stagingDir, rawName)
                     val outCanon = outFile.canonicalPath
                     if (!outCanon.startsWith(stagingCanon)) {
-                        error("检测到非法压缩包路径：$rawName")
+                        error(tr("检测到非法压缩包路径：$rawName", "Unsafe path in zip: $rawName"))
                     }
                     if (entry.isDirectory) {
                         outFile.mkdirs()
@@ -268,7 +269,7 @@ class ModelDownloadManager(context: Context) {
                     zis.closeEntry()
                 }
             }
-            if (extractedCount == 0) error("压缩包内未找到模型文件")
+            if (extractedCount == 0) error(tr("压缩包内未找到模型文件", "No model files found in the zip"))
 
             // 定位 VITS 权重所在目录（兼容真 BERT 双 ONNX 包与旧版 model.onnx 包）
             val bertOnnx = stagingDir.walkTopDown()
@@ -277,20 +278,20 @@ class ModelDownloadManager(context: Context) {
                 val rootCandidate = bertOnnx.parentFile ?: stagingDir
                 val hasVits = listOf("melo_2female_bert_fp32.onnx", "melo_3spk_bert_fp32.onnx", "vits_bert_fp32.onnx", "model.onnx")
                     .any { File(rootCandidate, it).isFile }
-                if (!hasVits) error("真 BERT 模型包缺少 VITS ONNX 权重文件")
+                if (!hasVits) error(tr("真 BERT 模型包缺少 VITS ONNX 权重文件", "True-BERT model pack is missing the VITS ONNX weights"))
                 if (!File(rootCandidate, "g2p_assets/jieba_dict.txt").isFile) {
-                    error("真 BERT 模型包缺少 g2p_assets/jieba_dict.txt")
+                    error(tr("真 BERT 模型包缺少 g2p_assets/jieba_dict.txt", "True-BERT model pack is missing g2p_assets/jieba_dict.txt"))
                 }
                 rootCandidate
             } else {
                 val modelOnnx = stagingDir.walkTopDown()
                     .firstOrNull { it.isFile && it.name == "model.onnx" }
-                    ?: error("压缩包缺少 model.onnx 或 bert_zh_int8.onnx")
+                    ?: error(tr("压缩包缺少 model.onnx 或 bert_zh_int8.onnx", "Zip is missing model.onnx or bert_zh_int8.onnx"))
                 val legacyRoot = modelOnnx.parentFile ?: stagingDir
                 val tokensFile = File(legacyRoot, "tokens.txt")
                 val lexiconFile = File(legacyRoot, "lexicon.txt")
                 if (!tokensFile.isFile || !lexiconFile.isFile) {
-                    error("压缩包缺少 tokens.txt 或 lexicon.txt")
+                    error(tr("压缩包缺少 tokens.txt 或 lexicon.txt", "Zip is missing tokens.txt or lexicon.txt"))
                 }
                 legacyRoot
             }
@@ -315,7 +316,7 @@ class ModelDownloadManager(context: Context) {
             if (backupDir.exists()) backupDir.deleteRecursively()
 
             refreshStatus()
-            if (!isCustomVitsReady()) error("模型包校验未通过，请确认包含完整 model.onnx / tokens.txt / lexicon.txt")
+            if (!isCustomVitsReady()) error(tr("模型包校验未通过，请确认包含完整 model.onnx / tokens.txt / lexicon.txt", "Model pack failed verification. It needs model.onnx, tokens.txt and lexicon.txt."))
             selectActiveTtsEngine(PACK_TTS_CUSTOM_VITS)
             updatePack(PACK_TTS_CUSTOM_VITS) {
                 it.copy(isDownloading = false, isDownloaded = true, progress = 1f, error = null)
@@ -324,7 +325,7 @@ class ModelDownloadManager(context: Context) {
         } catch (t: Throwable) {
             runCatching { stagingDir.deleteRecursively() }
             updatePack(PACK_TTS_CUSTOM_VITS) {
-                it.copy(isDownloading = false, progress = 0f, error = t.message ?: "导入模型包失败")
+                it.copy(isDownloading = false, progress = 0f, error = t.message ?: tr("导入模型包失败", "Model pack import failed"))
             }
             Result.failure(t)
         }
@@ -336,7 +337,7 @@ class ModelDownloadManager(context: Context) {
             refreshStatus()
             if (!isPackDownloaded(pack)) {
                 updatePack(packId) {
-                    it.copy(error = "请点击导入本地模型包 (.zip)，或推送至 files/models/custom_vits/")
+                    it.copy(error = tr("请点击导入本地模型包 (.zip)，或推送至 files/models/custom_vits/", "Tap to import a local model pack (.zip), or push it to files/models/custom_vits/"))
                 }
             }
             return@withContext
@@ -385,7 +386,7 @@ class ModelDownloadManager(context: Context) {
                 selectActiveTtsEngine(packId)
             }
         } catch (t: Throwable) {
-            updatePack(packId) { it.copy(isDownloading = false, error = t.message ?: "下载中断，点击可断点续传") }
+            updatePack(packId) { it.copy(isDownloading = false, error = t.message ?: tr("下载中断，点击可断点续传", "Download interrupted. Tap to resume.")) }
         }
     }
 
@@ -482,13 +483,13 @@ class ModelDownloadManager(context: Context) {
             val actual = computeFileSha256(partFile)
             if (!actual.equals(expectedSha256.trim(), ignoreCase = true)) {
                 partFile.delete()
-                error("文件校验失败 (SHA-256 不匹配)，请重新下载")
+                error(tr("文件校验失败 (SHA-256 不匹配)，请重新下载", "File check failed (SHA-256 mismatch). Download again."))
             }
         }
         if (dst.exists()) dst.delete()
         if (!partFile.renameTo(dst)) {
             partFile.delete()
-            error("原子落盘失败：${dst.name}")
+            error(tr("原子落盘失败：${dst.name}", "Couldn't save file: ${dst.name}"))
         }
     }
 
@@ -500,8 +501,8 @@ class ModelDownloadManager(context: Context) {
         val list = listOf(
             ModelPackUiState(
                 id = PACK_TTS_CUSTOM_VITS,
-                title = "专属定制离线引擎 (MeloTTS FP32 · 44.1kHz)",
-                subtitle = "单阶段端到端原生 44.1kHz 直出 · 免参考音频、零重采样损毁，内置温润护耳 DSP 与声学无损变速",
+                title = tr("专属定制离线引擎 (MeloTTS FP32 · 44.1kHz)", "Custom offline engine (MeloTTS FP32 · 44.1 kHz)"),
+                subtitle = tr("单阶段端到端原生 44.1kHz 直出 · 免参考音频、零重采样损毁，内置温润护耳 DSP 与声学无损变速", "Single-stage native 44.1 kHz output · no reference audio, no resampling, built-in warm DSP and lossless speed control (Chinese voices)"),
                 category = ModelPackCategory.TTS_CORE,
                 sizeLabel = "~183 MB",
                 isRequired = true,
@@ -515,8 +516,8 @@ class ModelDownloadManager(context: Context) {
             ),
             ModelPackUiState(
                 id = PACK_TTS_17B_HQ,
-                title = "旗舰剧场语音引擎 (1.7B · 高还原)",
-                subtitle = "Qwen3-TTS-1.7B-Base (Q4_K_M) + 12Hz Tokenizer (Q8_0) · 还原度与气息细节拉满，建议搭配「缓存本章」享用",
+                title = tr("旗舰剧场语音引擎 (1.7B · 高还原)", "Flagship voice engine (1.7B · high fidelity)"),
+                subtitle = tr("Qwen3-TTS-1.7B-Base (Q4_K_M) + 12Hz Tokenizer (Q8_0) · 还原度与气息细节拉满，建议搭配「缓存本章」享用", "Qwen3-TTS-1.7B-Base (Q4_K_M) + 12Hz Tokenizer (Q8_0) · best timbre and breath detail, multilingual; pair it with “Cache chapter”"),
                 category = ModelPackCategory.TTS_CORE,
                 sizeLabel = "~1.51 GB",
                 isRequired = false,
@@ -538,8 +539,8 @@ class ModelDownloadManager(context: Context) {
             ),
             ModelPackUiState(
                 id = "purify_lite",
-                title = "端侧人声净化包 (去噪 + 自动选段)",
-                subtitle = "GTCRN 降噪去混响 + Silero VAD 优选黄金干声 · 用完即销进程 0 残留",
+                title = tr("端侧人声净化包 (去噪 + 自动选段)", "On-device voice cleanup pack (denoise + auto-trim)"),
+                subtitle = tr("GTCRN 降噪去混响 + Silero VAD 优选黄金干声 · 用完即销进程 0 残留", "GTCRN denoise and dereverb + Silero VAD picks the cleanest speech · process is destroyed after use"),
                 category = ModelPackCategory.AUDIO_PURIFY,
                 sizeLabel = "~1.2 MB",
                 isRequired = false,
@@ -561,8 +562,8 @@ class ModelDownloadManager(context: Context) {
             ),
             ModelPackUiState(
                 id = "asr_sensevoice",
-                title = "高保真自动字幕识别 (可选)",
-                subtitle = "SenseVoice INT8 多语离线转写 · 进一步拉满 ICL 克隆语气神韵",
+                title = tr("高保真自动字幕识别 (可选)", "High-accuracy automatic transcription (optional)"),
+                subtitle = tr("SenseVoice INT8 多语离线转写 · 进一步拉满 ICL 克隆语气神韵", "SenseVoice INT8 multilingual offline transcription · improves ICL cloning further"),
                 category = ModelPackCategory.ASR_ICL,
                 sizeLabel = "~228 MB",
                 isRequired = false,
@@ -584,8 +585,8 @@ class ModelDownloadManager(context: Context) {
             ),
             ModelPackUiState(
                 id = "director_qwen3_06b",
-                title = "本地 AI 剧本导演 (可选 · 复杂群戏精修)",
-                subtitle = "Qwen3-0.6B-Instruct (Q4_K_M) · 保底已有零模型引擎，此包专为 3 人以上群戏消歧",
+                title = tr("本地 AI 剧本导演 (可选 · 复杂群戏精修)", "Local AI director (optional · refines complex group scenes)"),
+                subtitle = tr("Qwen3-0.6B-Instruct (Q4_K_M) · 保底已有零模型引擎，此包专为 3 人以上群戏消歧", "Qwen3-0.6B-Instruct (Q4_K_M) · the rule-based engine already covers the basics; this pack disambiguates scenes with three or more speakers"),
                 category = ModelPackCategory.AI_DIRECTOR,
                 sizeLabel = "~400 MB",
                 isRequired = false,
