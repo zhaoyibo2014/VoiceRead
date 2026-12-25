@@ -3,6 +3,7 @@ package com.voiceread.cast
 import com.voiceread.book.ChapterIndexEntry
 import com.voiceread.book.SentenceSplitter
 import com.voiceread.book.TxtChapterIndexer
+import com.voiceread.book.tr
 import java.io.File
 import java.nio.charset.Charset
 
@@ -98,10 +99,27 @@ object FastCastScanner {
         }.let { it.copy(elapsedMs = System.currentTimeMillis() - t0) }
     }
 
+    /** 取前几章样本判断全书是否为拉丁字母文本 / Samples the opening chapters to see whether the book is Latin-script. */
+    private fun isLatinBook(chapterCount: Int, chapterTextProvider: (Int) -> String): Boolean {
+        val sample = StringBuilder()
+        var taken = 0
+        for (ci in 0 until minOf(chapterCount, 8)) {
+            val text = chapterTextProvider(ci)
+            if (text.isBlank()) continue
+            sample.append(text.take(4000)).append(' ')
+            if (++taken >= 3) break
+        }
+        return SentenceSplitter.isMostlyLatin(sample.toString())
+    }
+
     fun scanChapters(
         chapterCount: Int,
         chapterTextProvider: (Int) -> String
     ): CastScanReport {
+        // 英文等拉丁字母书籍交由 EnglishCastScanner 处理 / Latin-script books go to EnglishCastScanner.
+        if (isLatinBook(chapterCount, chapterTextProvider)) {
+            return EnglishCastScanner.scanChapters(chapterCount, chapterTextProvider)
+        }
         val t0 = System.currentTimeMillis()
         val rawCounts = HashMap<String, Int>(512)
         val chapSpread = HashMap<String, MutableSet<Int>>(512)
@@ -220,8 +238,8 @@ object FastCastScanner {
             CharacterProfile(
                 id = ID_NARRATOR,
                 rankOrder = 0,
-                canonicalName = "旁白",
-                roleSummary = "全书叙述、场景与心理描写",
+                canonicalName = tr("旁白", "Narrator"),
+                roleSummary = tr("全书叙述、场景与心理描写", "Narration, description and inner thoughts"),
                 gender = VoiceGender.NEUTRAL,
                 dialogueCount = 0,
                 chaptersAppeared = chapterCount,
@@ -240,7 +258,7 @@ object FastCastScanner {
                 intro = introSnippets[name].orEmpty()
             )
             val summary = introSnippets[name]?.takeIf { it.isNotBlank() }
-                ?: if (idx == 0) "全书第一高频核心主角" else "主要登场人物"
+                ?: if (idx == 0) tr("全书第一高频核心主角", "Most frequent main character") else tr("主要登场人物", "Main character")
             result.add(
                 CharacterProfile(
                     id = "char_${idx + 1}_$name",
@@ -261,8 +279,8 @@ object FastCastScanner {
             CharacterProfile(
                 id = ID_OTHER_MALE,
                 rankOrder = 998,
-                canonicalName = "其他男性角色",
-                roleSummary = "超出 Top-X 的次要男配与路人兜底",
+                canonicalName = tr("其他男性角色", "Other male characters"),
+                roleSummary = tr("超出 Top-X 的次要男配与路人兜底", "Minor male characters beyond Top-X share this voice"),
                 gender = VoiceGender.MALE,
                 dialogueCount = 0,
                 chaptersAppeared = chapterCount,
@@ -274,8 +292,8 @@ object FastCastScanner {
             CharacterProfile(
                 id = ID_OTHER_FEMALE,
                 rankOrder = 999,
-                canonicalName = "其他女性角色",
-                roleSummary = "超出 Top-X 的次要女配与路人兜底",
+                canonicalName = tr("其他女性角色", "Other female characters"),
+                roleSummary = tr("超出 Top-X 的次要女配与路人兜底", "Minor female characters beyond Top-X share this voice"),
                 gender = VoiceGender.FEMALE,
                 dialogueCount = 0,
                 chaptersAppeared = chapterCount,
@@ -302,9 +320,12 @@ object FastCastScanner {
         bookCharacters: List<CharacterProfile>,
         topX: Int
     ): List<ScriptLine> {
+        if (SentenceSplitter.isMostlyLatin(paragraphs.take(60).joinToString(" ").take(6000))) {
+            return EnglishCastScanner.parseChapterScript(paragraphs, bookCharacters, topX)
+        }
         val clampedX = topX.coerceIn(1, MAX_TOP_NAMED)
         val narrator = bookCharacters.firstOrNull { it.id == ID_NARRATOR }
-            ?: CharacterProfile(ID_NARRATOR, 0, "旁白", "", VoiceGender.NEUTRAL, 0, 1, "")
+            ?: CharacterProfile(ID_NARRATOR, 0, tr("旁白", "Narrator"), "", VoiceGender.NEUTRAL, 0, 1, "")
         val namedAll = bookCharacters.filter { it.rankOrder in 1..MAX_TOP_NAMED }.sortedBy { it.rankOrder }
         val activeNamedIds = namedAll.take((clampedX - 1).coerceAtLeast(0)).map { it.id }.toSet()
         val byName = namedAll.associateBy { it.canonicalName }
@@ -336,8 +357,8 @@ object FastCastScanner {
             if (clampedX <= 1 || charProfile == null) return ID_NARRATOR to narrator.canonicalName
             if (charProfile.id in activeNamedIds) return charProfile.id to charProfile.canonicalName
             return when (charProfile.gender) {
-                VoiceGender.FEMALE -> ID_OTHER_FEMALE to "其他女声(${charProfile.canonicalName})"
-                VoiceGender.MALE -> ID_OTHER_MALE to "其他男声(${charProfile.canonicalName})"
+                VoiceGender.FEMALE -> ID_OTHER_FEMALE to tr("其他女声(${charProfile.canonicalName})", "Other female (${charProfile.canonicalName})")
+                VoiceGender.MALE -> ID_OTHER_MALE to tr("其他男声(${charProfile.canonicalName})", "Other male (${charProfile.canonicalName})")
                 VoiceGender.NEUTRAL -> ID_NARRATOR to narrator.canonicalName
             }
         }

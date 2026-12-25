@@ -31,6 +31,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.voiceread.app.MainActivity
 import com.voiceread.app.R
+import com.voiceread.book.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -115,7 +116,7 @@ class FloatingRecorderService : Service() {
     private fun startForegroundMinimal() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "声阅悬浮录声球", NotificationManager.IMPORTANCE_MIN)
+            NotificationChannel(CHANNEL_ID, tr("声阅悬浮录声球", "VoiceRead floating recorder"), NotificationManager.IMPORTANCE_MIN)
         )
         val hidePi = PendingIntent.getService(
             this, 10, Intent(this, FloatingRecorderService::class.java).setAction(ACTION_HIDE),
@@ -126,11 +127,11 @@ class FloatingRecorderService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("声阅悬浮球运行中")
-            .setContentText("点击红点即可一键录声")
+            .setContentTitle(tr("声阅悬浮球运行中", "VoiceRead floating recorder is on"))
+            .setContentText(tr("点击红点即可一键录声", "Tap the red dot to record"))
             .setSmallIcon(R.drawable.ic_tile_mic)
             .setContentIntent(openPi)
-            .addAction(0, "关闭悬浮球", hidePi)
+            .addAction(0, tr("关闭悬浮球", "Close floating recorder"), hidePi)
             .setOngoing(true)
             .setSilent(true)
             .build()
@@ -166,14 +167,14 @@ class FloatingRecorderService : Service() {
         }
 
         val recBtn = buildRecordCircleButton { handleRecordToggle(start = true) }
-        val folderBtn = buildIconPillButton(R.drawable.ic_float_folder, "导入音视频文件") {
+        val folderBtn = buildIconPillButton(R.drawable.ic_float_folder, tr("导入音视频文件", "Import audio/video file")) {
             removeSettingsPopup()
             openVoiceReadStudio(autoImport = true)
         }
-        val settingsBtn = buildIconPillButton(R.drawable.ic_float_settings, "录制设置") {
+        val settingsBtn = buildIconPillButton(R.drawable.ic_float_settings, tr("录制设置", "Recording settings")) {
             toggleSettingsPopup()
         }
-        val closeBtn = buildIconPillButton(R.drawable.ic_float_close, "关闭悬浮球") {
+        val closeBtn = buildIconPillButton(R.drawable.ic_float_close, tr("关闭悬浮球", "Close floating recorder")) {
             dismissAllAndStop()
         }
 
@@ -210,7 +211,7 @@ class FloatingRecorderService : Service() {
             typeface = Typeface.MONOSPACE
             setPadding(0, 0, dp(4), 0)
         }
-        val cancelBtn = buildIconPillButton(R.drawable.ic_float_close, "取消录制") {
+        val cancelBtn = buildIconPillButton(R.drawable.ic_float_close, tr("取消录制", "Cancel recording")) {
             startService(Intent(this, VoiceRecorderService::class.java).setAction(VoiceRecorderService.ACTION_CANCEL))
         }
 
@@ -255,7 +256,7 @@ class FloatingRecorderService : Service() {
                 setColor(Color.parseColor("#1FFFFFFF"))
                 setStroke(dp(2), Color.parseColor("#CCFFFFFF"))
             }
-            contentDescription = "开始录声"
+            contentDescription = tr("开始录声", "Start recording")
             setOnClickListener { onClick() }
         }
         val innerDot = View(this).apply {
@@ -277,7 +278,7 @@ class FloatingRecorderService : Service() {
                 setColor(Color.parseColor("#38F43F5E"))
                 setStroke(dp(2), Color.parseColor("#FFF43F5E"))
             }
-            contentDescription = "完成提取"
+            contentDescription = tr("完成提取", "Finish")
             setOnClickListener { onClick() }
         }
         val innerSq = View(this).apply {
@@ -408,42 +409,42 @@ class FloatingRecorderService : Service() {
             val curMax = VoiceRecorderService.getMaxSeconds(this)
             val curFullband = VoiceRecorderService.isDefaultFullband(this)
 
-            card.addView(makeTitle("音频来源"))
+            card.addView(makeTitle(tr("音频来源", "Audio source")))
             val srcRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            srcRow.addView(makeChip("手机内录", curInternal) {
+            srcRow.addView(makeChip(tr("手机内录", "Internal audio"), curInternal) {
                 VoiceRecorderService.setPreferInternalCapture(this, true)
                 rebuildPopupContents()
             })
             srcRow.addView(spacer(dp(8)))
-            srcRow.addView(makeChip("麦克风", !curInternal) {
+            srcRow.addView(makeChip(tr("麦克风", "Microphone"), !curInternal) {
                 VoiceRecorderService.setPreferInternalCapture(this, false)
                 rebuildPopupContents()
             })
             card.addView(srcRow)
 
             card.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(1), dp(10)) })
-            card.addView(makeTitle("单次录声上限"))
+            card.addView(makeTitle(tr("单次录声上限", "Max clip length")))
             val durRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            durRow.addView(makeChip("10 秒", curMax == 10) {
+            durRow.addView(makeChip(tr("10 秒", "10 s"), curMax == 10) {
                 VoiceRecorderService.setMaxSeconds(this, 10)
                 rebuildPopupContents()
             })
             durRow.addView(spacer(dp(8)))
-            durRow.addView(makeChip("15 秒", curMax == 15) {
+            durRow.addView(makeChip(tr("15 秒", "15 s"), curMax == 15) {
                 VoiceRecorderService.setMaxSeconds(this, 15)
                 rebuildPopupContents()
             })
             card.addView(durRow)
 
             card.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(1), dp(10)) })
-            card.addView(makeTitle("默认优先音轨"))
+            card.addView(makeTitle(tr("默认优先音轨", "Preferred track")))
             val trackRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            trackRow.addView(makeChip("24kHz 原声", curFullband) {
+            trackRow.addView(makeChip(tr("24kHz 原声", "24 kHz original"), curFullband) {
                 VoiceRecorderService.setDefaultFullband(this, true)
                 rebuildPopupContents()
             })
             trackRow.addView(spacer(dp(8)))
-            trackRow.addView(makeChip("降噪干声", !curFullband) {
+            trackRow.addView(makeChip(tr("降噪干声", "Denoised"), !curFullband) {
                 VoiceRecorderService.setDefaultFullband(this, false)
                 rebuildPopupContents()
             })

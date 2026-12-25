@@ -13,11 +13,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.voiceread.book.tr
 
 enum class ReaderThemeMode(val displayName: String) {
-    MORNING_PAPER("暖润纸感"),
-    WARM_PARCHMENT("复古羊皮"),
-    OBSIDIAN_NIGHT("极夜墨黑")
+    MORNING_PAPER(tr("暖润纸感", "Warm paper")),
+    WARM_PARCHMENT(tr("复古羊皮", "Parchment")),
+    OBSIDIAN_NIGHT(tr("极夜墨黑", "Night"))
 }
 
 @Immutable
