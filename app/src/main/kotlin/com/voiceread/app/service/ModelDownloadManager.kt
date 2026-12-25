@@ -366,16 +366,28 @@ class ModelDownloadManager(context: Context) {
                                 .toFloat().coerceIn(0f, 0.99f)
                             updatePack(packId) { it.copy(progress = overall) }
                         }
-                    } catch (_: Exception) {
-                        downloadFileWithResume(
-                            urlStr = fallback,
-                            dst = dst,
-                            fallbackExpectedBytes = (spec.approxSizeMb * 1024f * 1024f).toLong(),
-                            expectedSha256 = spec.sha256
-                        ) { fileFrac ->
-                            val overall = ((completedWeight + spec.approxSizeMb * fileFrac) / totalWeight)
-                                .toFloat().coerceIn(0f, 0.99f)
-                            updatePack(packId) { it.copy(progress = overall) }
+                    } catch (primaryError: Exception) {
+                        try {
+                            downloadFileWithResume(
+                                urlStr = fallback,
+                                dst = dst,
+                                fallbackExpectedBytes = (spec.approxSizeMb * 1024f * 1024f).toLong(),
+                                expectedSha256 = spec.sha256
+                            ) { fileFrac ->
+                                val overall = ((completedWeight + spec.approxSizeMb * fileFrac) / totalWeight)
+                                    .toFloat().coerceIn(0f, 0.99f)
+                                updatePack(packId) { it.copy(progress = overall) }
+                            }
+                        } catch (fallbackError: Exception) {
+                            // 两个下载源都失败时同时报告两者的原因。此前只显示备用源的错误，
+                            // 例如海外网络会看到 "hf-mirror.com 无法解析"，掩盖了主源失败的真实原因。
+                            // When both sources fail, report both reasons instead of only the fallback's.
+                            val first = primaryError.message ?: primaryError.javaClass.simpleName
+                            val second = fallbackError.message ?: fallbackError.javaClass.simpleName
+                            throw IllegalStateException(
+                                "$first | ${tr("备用源", "fallback source")}: $second",
+                                primaryError
+                            )
                         }
                     }
                 }
