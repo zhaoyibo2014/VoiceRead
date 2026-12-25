@@ -21,7 +21,7 @@ data class PcmAudio(
 object WavCodec {
     fun readWav(file: File): PcmAudio {
         val bytes = BufferedInputStream(FileInputStream(file)).use { it.readBytes() }
-        if (bytes.size < 44) error("WAV 文件过短: ${file.name}")
+        if (bytes.size < 44) error("WAV file too short: ${file.name}")
         val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         var pos = 12
         var channels = 1
@@ -45,7 +45,7 @@ object WavCodec {
             }
             pos = contentStart + chunkSize + (chunkSize and 1)
         }
-        if (dataOffset < 0 || dataSize <= 0) error("未找到 WAV data 块: ${file.name}")
+        if (dataOffset < 0 || dataSize <= 0) error("No WAV data chunk in ${file.name}")
 
         val bytesPerSample = (bitsPerSample / 8).coerceAtLeast(1)
         val totalFrames = dataSize / (bytesPerSample * channels)

@@ -7,13 +7,19 @@ import java.io.File
 import java.nio.charset.Charset
 
 /**
- * 选项 A（保底默认 · 0 模型 / 0 额外内存）：纯本地中文/双语小说角色与对话归属引擎。
+ * English fork: rule-based character and dialogue scanner for English-language fiction.
+ * Needs no model and no extra memory.
  *
- * 经 521 万字《九阳通天.txt》实测调优的核心机制：
- *  1. 2 字人名前缀熵归并（彻底消除“林渊淡/林渊点/林渊眼”等粘连伪词）；
- *  2. 明确定义句一票定音性别打分（“他叫林渊 / 她名为顾淑琴 / 师妹名为赵采莲”）+ 紧邻性别词 + 用字先验；
- *  3. 自动抽取剧情一句话身份简介与代表台词；
- *  4. 逐章精确拆解旁白与对话：同行前置主语 → 同行单字代词(他/她)同性别回指 → 下行后置归属 → 章内称谓映射 → 双人交替轮询。
+ * How it works:
+ *  1. Characters are found from speech attributions next to quotations
+ *     ("...," said Anna / Anna said, "..." / "...," Anna whispered).
+ *  2. Gender is scored from titles (Mr., Mrs., Lady), a list of common first names, and the
+ *     pronouns that follow each attribution.
+ *  3. Each chapter is then split into narration and dialogue lines. The speaker of a quotation is
+ *     taken from an attribution in the same paragraph, then from "he said" / "she said" pointing
+ *     at the most recently mentioned man or woman, then from two speakers taking turns.
+ *
+ * This replaces the original scanner, which was built around Chinese surnames and speech verbs.
  */
 object FastCastScanner {
     const val ID_NARRATOR = "narrator"
@@ -21,52 +27,9 @@ object FastCastScanner {
     const val ID_OTHER_FEMALE = "other_female"
     const val MAX_TOP_NAMED = 30
 
-    private val SURNAMES: Set<Char> = (
-        "赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜戚谢邹喻柏水窦章云苏潘葛奚范彭郎" +
-        "鲁韦昌马苗凤花方俞任袁柳酆鲍史唐费廉岑薛雷贺倪汤滕殷罗毕郝邬安常乐于时傅皮卞齐康伍余元卜顾孟平黄" +
-        "和穆萧尹姚邵湛汪祁毛禹狄米贝明臧计伏成戴谈宋茅庞熊纪舒屈项祝董梁杜阮蓝闵席季麻强贾路娄危江童颜郭" +
-        "梅盛林刁钟徐邱骆高夏蔡田樊胡凌霍虞万支柯昝管卢莫经房裘缪干解应宗丁宣贲邓郁单杭洪包诸左石崔吉钮龚" +
-        "程嵇邢滑裴陆荣翁荀羊於惠甄曲家封芮羿储靳汲邴糜松井段富巫乌焦巴弓牧隗山谷车侯宓蓬全郗班仰秋仲伊宫" +
-        "宁仇栾暴甘钭厉戎祖武符刘景詹束龙叶幸司韶郜黎蓟薄印宿白怀蒲邰从鄂索咸籍赖卓蔺屠蒙池乔阴鬱胥能苍双" +
-        "闻莘党翟谭贡劳逄姬申扶堵冉宰郦雍卻璩桑桂濮牛寿通边扈燕冀郏浦尚农温别庄晏柴瞿阎充慕连茹习宦艾鱼容" +
-        "向古易慎戈廖庾终暨居衡步都耿满弘匡国文寇广禄阙东欧殳沃利蔚越夔隆师巩厍聂晁勾敖融冷訾辛阚那简饶空" +
-        "曾毋沙乜养鞠须丰巢关蒯相查后荆红游竺权逯盖益桓傲叶洛墨楚君南宫北冥西门独孤上官欧阳慕容轩辕令狐司徒"
-    ).toSet()
-
-    private val STOP_CHARS: Set<Char> = (
-        "这那他她它我不你的是了在有也都很就还又却便只才把被向对给从说道问笑冷轻低大微缓突忽连急叹惊怒喝喊叫" +
-        "看听闻转回走站坐来去上下左右前后里外大小多少高低长短新旧好坏真假美丑善恶强弱生死天地玄黄宇宙洪荒风" +
-        "云雷电水火木金土东西南北中一二三四五六七八九十百千万亿两几每各诸众全半"
-    ).toSet()
-
-    private val BAD_THIRD_CHARS: Set<Char> = (
-        "淡点眼心颔微轻沉抬转皱嘴神目眉闻听见看摇摆伸握缓忽突随冷笑叹思意脸双手步话声语双眸唇袖脚拳掌剑身" +
-        "一不已也便竟却则又再正刚已未并将要欲肯能会敢想说问笑"
-    ).toSet()
-
-    private val FEMALE_NAME_CHARS: Set<Char> = (
-        "霜琴姝燕霞珠绫婵瞳莲兰雪月瑶嫣婉柔汐琳萱凝馨莹魅妃凤蝶韵灵诗梦曦妍莉娜婷雅萍梅竹菊荷桃樱杏芸茜茹" +
-        "菲薇蕊蔓菁蓉彤娇妮媚娴淑贞慧雯倩婉儿"
-    ).toSet()
-
-    private val MALE_NAME_CHARS: Set<Char> = (
-        "渊衷仁龙虎霸雄豪威刚猛铁军峰涛雷烈苍冥弑狂炎尊坤乾震昊宇轩铭浩博伟强斌毅鹏飞豹狼啸罡煞剑刀武战修德忠义诚"
-    ).toSet()
-
-    private val FEMALE_STRICT_CUES = listOf(
-        "美妇", "师娘", "圣女", "仙子", "公主", "少女", "女子", "姑娘", "小姐", "夫人",
-        "师姐", "师妹", "女帝", "女弟子", "女修", "神女", "妖女", "魔女", "侍女", "师姑",
-        "娇躯", "俏脸", "红唇", "美眸", "玉手", "玉容", "娇声",
-        "柔声", "妩媚", "绝色", "美人", "妻子", "娘亲", "婆婆", "女儿", "道侣", "表妹"
-    )
-    private val MALE_STRICT_CUES = listOf(
-        "青年", "少年", "男子", "老者", "大长老", "家主", "师尊", "师父", "师兄", "师弟",
-        "公子", "少爷", "老祖", "宗主", "皇帝", "剑眉", "虎躯", "大汉", "汉子", "夫君",
-        "老夫", "本座", "老头", "大爷", "男弟子", "男人", "男修"
-    )
-
-    private val FEMALE_ALIAS_MAP = listOf("美妇", "师娘", "圣女", "仙子", "公主", "少女", "姑娘", "夫人", "师姐", "师妹", "女子")
-    private val MALE_ALIAS_MAP = listOf("老者", "大长老", "青年", "少年", "家主", "师兄", "师弟", "公子", "少爷", "老祖", "宗主", "长老", "男子")
+    private const val NARRATOR_NAME = "Narrator"
+    private const val UNLISTED_RANK = 500
+    private val ID_UNSAFE = Regex("""[^A-Za-z0-9]+""")
 
     private val PALETTE = longArrayOf(
         0xFF4F46E5, 0xFFDB2777, 0xFF0284C7, 0xFF059669, 0xFFD97706,
@@ -74,19 +37,125 @@ object FastCastScanner {
         0xFF9333EA, 0xFF16A34A, 0xFFCA8A04, 0xFFDC2626, 0xFF0891B2
     )
 
-    private const val VERBS = "(?:道|说道|问道|笑道|冷笑道|怒道|喝道|轻语道|低声道|沉声道|淡淡道|开口道|回应道|回答道|叫道|喊道|传音道|安慰道|提醒道|解释道|柔声道|朗声道|惊呼道|叹道|冷声道|微笑道|念道|应道|挑明道|苦笑道|抚须道|大喜道|轻叹道)"
+    private const val VERBS =
+        "(?:said|says|asked|asks|replied|answered|cried|shouted|whispered|muttered|murmured|exclaimed|" +
+            "called|yelled|snapped|growled|sighed|laughed|added|continued|began|demanded|insisted|" +
+            "suggested|agreed|admitted|explained|observed|remarked|repeated|returned|interrupted|" +
+            "inquired|enquired|declared|announced|gasped|groaned|grumbled|hissed|screamed|shrieked|" +
+            "sobbed|stammered|warned|wondered|mumbled|pleaded|begged|protested|retorted|responded|" +
+            "roared|breathed|croaked|drawled|shrugged|grinned|smiled|nodded|went on|put in|" +
+            "pointed out|called out|cried out|spoke up|chuckled|giggled|snorted|bellowed|barked|" +
+            "promised|offered|urged|ordered|commanded|corrected|conceded|concluded|confessed|" +
+            "complained|commented|mused|noted|objected|prompted|pressed|reminded|reported|scoffed|" +
+            "sneered|sniffed|stated|teased|ventured|wailed|whimpered|whined)"
 
-    private val INTRO_REGEX = Regex("""(?:名为|名叫|叫做|叫|乃是|正是|便是)([\u4E00-\u9FFF]{2,3})(?=[，。！？、\s]|的|之)""")
-    private val GENDER_DEFINITIVE_FEMALE = Regex("""(?:她(?:名为|名叫|叫做|叫|乃是|正是|便是)|(?:师妹|师姐|美妇|少女|圣女|仙子|公主|姑娘|夫人|女子|女弟子|女修|神女)(?:[，,]?\s*)(?:名为|名叫|叫做|叫))([\u4E00-\u9FFF]{2,3})""")
-    private val GENDER_DEFINITIVE_MALE = Regex("""(?:他(?:名为|名叫|叫做|叫|乃是|正是|便是)|(?:师兄|师弟|青年|少年|老者|大长老|家主|公子|少爷|男子)(?:名为|名叫|叫做|叫))([\u4E00-\u9FFF]{2,3})""")
-    private val DLG_PRE_REGEX = Regex("""([\u4E00-\u9FFF]{2,3})[^。！？\n]{0,14}$VERBS[：:]\s*[“「"]""")
-    private val DLG_POST_REGEX = Regex("""[”」"]\s*[\r\n]+\s*([\u4E00-\u9FFF]{2,3})[^。！？\n]{0,18}$VERBS[。！\n]""")
-    private val QUOTE_REGEX = Regex("""[“「"]([^”」"\n]{1,220})[”」"]""")
+    private const val MALE_TITLES = "Mr|Sir|Lord|Master|Uncle|King|Prince|Father|Brother|Grandpa|Grandfather"
+    private const val FEMALE_TITLES = "Mrs|Ms|Miss|Lady|Madam|Madame|Aunt|Auntie|Queen|Princess|Mother|Sister|Grandma|Grandmother"
+    private const val OTHER_TITLES = "Dr|Doctor|Professor|Prof|Captain|Capt|Colonel|Major|General|Sergeant|Lieutenant|" +
+        "Inspector|Detective|Officer|Judge|Reverend|President|Senator|Governor|Mayor|Chief|Coach|Nurse|Old|Young|Little"
+    private const val TITLES = "(?:$MALE_TITLES|$FEMALE_TITLES|$OTHER_TITLES)"
 
-    /**
-     * 扫描本地 TXT 书籍全书主要人物（最多返回 旁白 + 前 30 实名角色 + 其他男/女兜底）。
-     * 按章流式读取，全过程仅占极低内存（< 15 MB），500 万字约 2~3 秒完成。
-     */
+    /** A capitalised word, allowing O'Brien, McKay and hyphenated names. */
+    private const val CAP = "[A-Z][a-z]+(?:[-'’][A-Z]?[a-z]+)?"
+
+    /** "Anna", "Anna Reyes", "Mr. Reyes", "Dr. Anna Reyes". */
+    private const val NAME = "(?:$TITLES\\.?[ ]+)?$CAP(?:[ ]+$CAP)?"
+
+    private const val OPEN_Q = "[“\"‘]"
+    private const val CLOSE_Q = "[”\"’]"
+
+    /** "...," said Anna.   /   "..." asked Mr. Reyes */
+    private val POST_VERB_NAME = Regex("""$CLOSE_Q\s*$VERBS\s+($NAME)""")
+
+    /** "...," Anna said. */
+    private val POST_NAME_VERB = Regex("""$CLOSE_Q\s*($NAME)\s+(?:\w+ly\s+)?$VERBS\b""")
+
+    /** Anna said, "..."   /   Anna turned to him and said, "..." */
+    private val PRE_NAME_VERB = Regex("""\b($NAME)\b[^.!?“”"\n]{0,60}?\b$VERBS\b[^.!?“”"\n]{0,40}[,:]\s*$OPEN_Q""")
+
+    /** Attributions inside one paragraph's narration (no quotation marks needed). */
+    private val ATTR_VERB_NAME = Regex("""(?<!\b(?:he|He|she|She|they|They|we|We|you|You|I)\s)\b$VERBS\s+($NAME)""")
+    private val ATTR_NAME_VERB = Regex("""\b($NAME)\s+(?:\w+ly\s+)?$VERBS\b""")
+    /** A titled name opening a sentence: "Dr. Okafor opened one eye." */
+    private val SUBJECT_AT_START = Regex("""^\s*($TITLES\.?[ ]+$CAP(?:[ ]+$CAP)?)\b""")
+    /** Unnamed speakers: "said the old man," / "the driver said". */
+    private val ATTR_VERB_THE = Regex("""\b$VERBS\s+(the\s+[A-Za-z]+(?:\s+[A-Za-z]+)?)\s*[,.;:!?]""")
+    private val ATTR_THE_VERB = Regex("""\b([Tt]he\s+[A-Za-z]+(?:\s+[A-Za-z]+)?)\s+$VERBS\b""")
+    private val MALE_NOUNS = Regex(
+        """\b(?:man|boy|gentleman|father|husband|son|brother|uncle|king|prince|lord|waiter|policeman|""" +
+            """fisherman|priest|monk|grandfather|landlord|butler|sailor|soldier)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val FEMALE_NOUNS = Regex(
+        """\b(?:woman|girl|lady|mother|wife|daughter|sister|aunt|queen|princess|waitress|nurse|maid|""" +
+            """grandmother|landlady|nun|widow|housekeeper)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val ATTR_HE = Regex("""\b(?:[Hh]e\s+(?:\w+ly\s+)?$VERBS|$VERBS\s+he)\b""")
+    private val ATTR_SHE = Regex("""\b(?:[Ss]he\s+(?:\w+ly\s+)?$VERBS|$VERBS\s+she)\b""")
+
+    private val DOUBLE_QUOTE = Regex("""[“"]([^“”"\n]{1,900})[”"]""")
+
+    /** British style: ‘...’. The closing mark must not be followed by a letter, so "don’t" is safe. */
+    private val SINGLE_QUOTE = Regex("""‘([^‘\n]{2,900}?)’(?![A-Za-z])""")
+
+    private val MALE_PRONOUNS = Regex("""\b(?:he|him|his|himself)\b""", RegexOption.IGNORE_CASE)
+    private val FEMALE_PRONOUNS = Regex("""\b(?:she|her|hers|herself)\b""", RegexOption.IGNORE_CASE)
+    private val MALE_TITLE_REGEX = Regex("""^(?:$MALE_TITLES)\b""")
+    private val FEMALE_TITLE_REGEX = Regex("""^(?:$FEMALE_TITLES)\b""")
+    private val TITLE_PREFIX_REGEX = Regex("""^$TITLES\.?\s+""")
+
+    /** Capitalised words that start sentences or follow speech verbs but are not names. */
+    private val NOT_NAMES: Set<String> = (
+        "He She It They We I You The A An And But Then There This That These Those What When Where Why How " +
+            "Who Whom Whose Which Yes No Oh Ah Well Now So If As At In On Of To For With His Her Their My Your " +
+            "Our Its Not Do Did Does Is Was Are Were Am Be Been Have Has Had Will Would Could Should Shall May " +
+            "Might Must Can Let Come Go Look Please Thank Thanks God Lord Heaven One Two Three Some All Any " +
+            "Nothing Everything Something Everyone Someone Nobody Anybody Everybody Somebody None Both Each " +
+            "Either Neither Another Others Here Still Just Only Even Never Always Perhaps Maybe After Before " +
+            "While Once Again Suddenly Finally Instead Meanwhile Later Soon Today Tomorrow Yesterday Tonight " +
+            "Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April June July " +
+            "August September October November December Chapter Part Book Volume Prologue Epilogue Sir Madam " +
+            "Mister Missus English French German Spanish Italian American British Christmas Easter"
+        ).split(' ').toSet()
+
+    private val FEMALE_NAMES: Set<String> = (
+        "Mary Anna Anne Ann Emma Elizabeth Eliza Lizzy Lizzie Beth Jane Margaret Meg Maggie Sarah Sara Alice " +
+            "Helen Ruth Dorothy Clara Catherine Katherine Kate Katie Kitty Lydia Charlotte Emily Amelia Sophia " +
+            "Sophie Olivia Isabella Bella Ava Mia Grace Lily Lucy Ella Chloe Zoe Hannah Laura Julia Juliet Rose " +
+            "Rosa Rachel Rebecca Becky Susan Sue Nancy Karen Linda Barbara Jessica Jennifer Jenny Amy Angela " +
+            "Anita Diana Diane Eleanor Ellen Nell Nora Fiona Florence Frances Fanny Georgiana Harriet Hermione " +
+            "Ginny Irene Isabel Jo Josephine Joan Joanna Judith Judy Louisa Louise Marianne Maria Marie Martha " +
+            "Matilda Molly Polly Natalie Nina Penelope Penny Phoebe Rosalind Sally Sylvia Tess Tessa Victoria " +
+            "Violet Wendy Agnes Agatha Bertha Bridget Caroline Carrie Cecilia Daisy Edith Elinor Elsie Esther " +
+            "Eve Evelyn Hazel Ivy Mabel Maud Mildred Minnie Myra Pearl Winifred Abigail Madison Ashley Samantha " +
+            "Megan Lauren Kayla Brianna Nicole Stephanie Michelle Melissa Amanda Kim Kimberly Lisa Sandra Donna " +
+            "Carol Sharon Cynthia Deborah Debbie Pamela Heather Erin Shannon Kelly Christina Christine Andrea " +
+            "Monica Veronica Claire Elena Leah Naomi Miriam Esme Astrid Freya Ingrid Maya Priya Aisha Fatima " +
+            "Leila Yuki Mei Mother Mum Mom Mama Mamma Grandma Granny Nana"
+        ).split(' ').toSet()
+
+    private val MALE_NAMES: Set<String> = (
+        "John James William Will Bill Billy Thomas Tom Tommy George Charles Charlie Henry Harry Edward Ed " +
+            "Ned Ted Robert Rob Bob Bobby Richard Dick Rick Joseph Joe David Dave Michael Mike Daniel Dan " +
+            "Danny Matthew Matt Mark Luke Paul Peter Pete Andrew Andy Simon Stephen Steven Steve Philip Phil " +
+            "Samuel Sam Benjamin Ben Jacob Jake Jack Jonathan Nathan Nathaniel Nick Nicholas Alexander Alex " +
+            "Arthur Albert Alfred Fred Frederick Frank Francis Walter Harold Howard Ralph Roger Ronald Ron " +
+            "Raymond Ray Lawrence Larry Leonard Leo Louis Lewis Martin Maurice Oliver Oscar Patrick Pat " +
+            "Percy Hugh Hugo Ian Isaac Ivan Jasper Jerome Jim Jimmy Julian Kevin Brian Bruce Carl Christopher " +
+            "Chris Colin Dennis Derek Donald Don Douglas Doug Dudley Duncan Edgar Edmund Edwin Eric Ernest " +
+            "Eugene Felix Gabriel Gary Geoffrey Gerald Gilbert Gordon Graham Greg Gregory Guy Neville Noah " +
+            "Liam Mason Ethan Logan Lucas Elijah Aiden Jackson Sebastian Owen Caleb Ryan Tyler Brandon Justin " +
+            "Kyle Jason Jeremy Aaron Adam Anthony Tony Timothy Tim Victor Vincent Wayne Zachary Zach Darcy " +
+            "Bingley Sherlock Watson Holmes Fitzwilliam Heathcliff Rochester Dmitri Sergei Ahmed Omar Raj " +
+            "Kenji Hiro Wei Marcus Marco Theo Theodore Max Miles Elliot Henrik Father Dad Daddy Papa Pa Grandpa Grandad"
+        ).split(' ').toSet()
+
+    // -------------------------------------------------------------------------------------
+    // Whole-book scan
+    // -------------------------------------------------------------------------------------
+
+    /** Scans a local TXT book for its main characters, reading one chapter at a time. */
     fun scanTxtBook(
         file: File,
         chapters: List<ChapterIndexEntry>,
@@ -105,14 +174,11 @@ object FastCastScanner {
         val t0 = System.currentTimeMillis()
         val rawCounts = HashMap<String, Int>(512)
         val chapSpread = HashMap<String, MutableSet<Int>>(512)
-        val introSnippets = HashMap<String, String>(256)
         val sampleLines = HashMap<String, String>(256)
-        val definitiveFemale = HashMap<String, Int>(128)
-        val definitiveMale = HashMap<String, Int>(128)
         val nearFemale = HashMap<String, Int>(256)
         val nearMale = HashMap<String, Int>(256)
 
-        // 若全书超过 600 章，先做全书均匀抽样 300 章 + 前 120 章精扫，保证手机端 < 1.5s 出结果且主角覆盖 100%
+        // Very long books are sampled: the opening chapters in full, then an even spread.
         val indicesToScan: List<Int> = if (chapterCount <= 420) {
             (0 until chapterCount).toList()
         } else {
@@ -126,147 +192,103 @@ object FastCastScanner {
             val ch = chapterTextProvider(ci)
             if (ch.isEmpty()) continue
 
-            for (m in GENDER_DEFINITIVE_FEMALE.findAll(ch)) {
-                val n = m.groupValues[1]
-                if (isCandidateName(n)) {
-                    definitiveFemale[n] = (definitiveFemale[n] ?: 0) + 1
-                }
-            }
-            for (m in GENDER_DEFINITIVE_MALE.findAll(ch)) {
-                val n = m.groupValues[1]
-                if (isCandidateName(n)) {
-                    definitiveMale[n] = (definitiveMale[n] ?: 0) + 1
-                }
-            }
-            for (m in INTRO_REGEX.findAll(ch)) {
-                val n = m.groupValues[1]
-                if (isCandidateName(n)) {
-                    rawCounts[n] = (rawCounts[n] ?: 0) + 2
-                    chapSpread.getOrPut(n) { HashSet() }.add(ci)
-                    if (n !in introSnippets) {
-                        val s = (m.range.first - 12).coerceAtLeast(0)
-                        val e = (m.range.last + 26).coerceAtMost(ch.length)
-                        introSnippets[n] = cleanSummarySnippet(ch.substring(s, e))
+            fun record(rawName: String, matchStart: Int, matchEnd: Int, quoteBefore: Boolean) {
+                val name = normalizeName(rawName) ?: return
+                rawCounts[name] = (rawCounts[name] ?: 0) + 1
+                chapSpread.getOrPut(name) { HashSet() }.add(ci)
+                // pronouns in the narration that follows the attribution usually refer to the speaker
+                val windowEnd = (matchEnd + 140).coerceAtMost(ch.length)
+                val window = ch.substring(matchEnd.coerceAtMost(ch.length), windowEnd).substringBefore('\n')
+                val narration = window.replace(DOUBLE_QUOTE, " ")
+                val m = MALE_PRONOUNS.findAll(narration).count()
+                val f = FEMALE_PRONOUNS.findAll(narration).count()
+                if (m > f) nearMale[name] = (nearMale[name] ?: 0) + 1
+                if (f > m) nearFemale[name] = (nearFemale[name] ?: 0) + 1
+                if (name !in sampleLines) {
+                    val quote = if (quoteBefore) {
+                        // the quotation that ends exactly where the attribution starts
+                        val from = (matchStart - 400).coerceAtLeast(0)
+                        val window = ch.substring(from, (matchStart + 1).coerceAtMost(ch.length))
+                        (DOUBLE_QUOTE.findAll(window) + SINGLE_QUOTE.findAll(window))
+                            .firstOrNull { it.range.last == window.length - 1 }
+                            ?.groupValues?.getOrNull(1)
+                    } else {
+                        DOUBLE_QUOTE.find(ch, (matchEnd - 1).coerceAtLeast(0))?.groupValues?.getOrNull(1)
                     }
+                    val q = quote?.trim()?.trimEnd(',')
+                    if (q != null && q.length in 12..110) sampleLines[name] = "“$q”"
                 }
             }
-            for (m in DLG_PRE_REGEX.findAll(ch)) {
-                val n = m.groupValues[1]
-                if (isCandidateName(n)) {
-                    rawCounts[n] = (rawCounts[n] ?: 0) + 1
-                    chapSpread.getOrPut(n) { HashSet() }.add(ci)
-                    accumulateNearGender(n, ch, m.range.first, nearFemale, nearMale)
-                    if (n !in sampleLines) {
-                        val after = ch.substring(m.range.last.coerceAtMost(ch.length))
-                        QUOTE_REGEX.find(after)?.groupValues?.getOrNull(1)?.let { q ->
-                            if (q.length in 6..48) sampleLines[n] = "“$q”"
-                        }
-                    }
-                }
-            }
-            for (m in DLG_POST_REGEX.findAll(ch)) {
-                val n = m.groupValues[1]
-                if (isCandidateName(n)) {
-                    rawCounts[n] = (rawCounts[n] ?: 0) + 1
-                    chapSpread.getOrPut(n) { HashSet() }.add(ci)
-                    accumulateNearGender(n, ch, m.range.first, nearFemale, nearMale)
-                }
-            }
+
+            for (m in POST_VERB_NAME.findAll(ch)) record(m.groupValues[1], m.range.first, m.range.last + 1, true)
+            for (m in POST_NAME_VERB.findAll(ch)) record(m.groupValues[1], m.range.first, m.range.last + 1, true)
+            for (m in PRE_NAME_VERB.findAll(ch)) record(m.groupValues[1], m.range.first, m.range.last + 1, false)
         }
 
-        // 前缀熵归并：把 2 字真名（如“林渊”）后粘连的动词字（“林渊淡/林渊点”）并回真名
-        val prefix2Suffixes = HashMap<String, MutableSet<Char>>()
-        for ((name, cnt) in rawCounts) {
-            if (name.length == 3 && cnt >= 2) {
-                prefix2Suffixes.getOrPut(name.substring(0, 2)) { HashSet() }.add(name[2])
-            }
-        }
-
-        val mergedCounts = HashMap<String, Int>()
-        val mergedSpread = HashMap<String, MutableSet<Int>>()
-        for ((name, cnt) in rawCounts) {
-            var target = name
-            if (name.length == 3) {
-                val p2 = name.substring(0, 2)
-                val p2Base = rawCounts[p2] ?: 0
-                val distinctThirds = prefix2Suffixes[p2]?.size ?: 0
-                if ((distinctThirds >= 4 && (p2Base >= 4 || name[2] in BAD_THIRD_CHARS)) ||
-                    (p2Base >= 15 && name[2] in BAD_THIRD_CHARS)
-                ) {
-                    target = p2
-                }
-            }
-            mergedCounts[target] = (mergedCounts[target] ?: 0) + cnt
-            mergedSpread.getOrPut(target) { HashSet() }.addAll(chapSpread[name].orEmpty())
-            if (target != name) {
-                definitiveFemale[target] = (definitiveFemale[target] ?: 0) + (definitiveFemale[name] ?: 0)
-                definitiveMale[target] = (definitiveMale[target] ?: 0) + (definitiveMale[name] ?: 0)
-                nearFemale[target] = (nearFemale[target] ?: 0) + (nearFemale[name] ?: 0)
-                nearMale[target] = (nearMale[target] ?: 0) + (nearMale[name] ?: 0)
-            }
-        }
+        // Merge "Anna" into "Anna Reyes" and "Reyes" into "Mr. Reyes" when there is one clear owner.
+        val merged = mergeNameForms(rawCounts, chapSpread, nearFemale, nearMale, sampleLines)
 
         val minChapters = if (indicesToScan.size >= 10) 2 else 1
         val minCount = if (indicesToScan.size >= 10) 4 else 1
 
-        val sortedNamed = mergedCounts.entries
-            .filter { (n, cnt) -> cnt >= minCount && (mergedSpread[n]?.size ?: 0) >= minChapters }
-            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenByDescending { mergedSpread[it.key]?.size ?: 0 })
+        val sortedNamed = merged.counts.entries
+            .filter { (n, cnt) -> cnt >= minCount && (merged.spread[n]?.size ?: 0) >= minChapters }
+            .sortedWith(
+                compareByDescending<Map.Entry<String, Int>> { it.value }
+                    .thenByDescending { merged.spread[it.key]?.size ?: 0 }
+                    .thenBy { it.key }
+            )
             .take(MAX_TOP_NAMED)
 
         val result = ArrayList<CharacterProfile>(sortedNamed.size + 3)
-        // #0 固定旁白
         result.add(
             CharacterProfile(
                 id = ID_NARRATOR,
                 rankOrder = 0,
-                canonicalName = "旁白",
-                roleSummary = "全书叙述、场景与心理描写",
+                canonicalName = NARRATOR_NAME,
+                roleSummary = "Narration, description and inner thoughts",
                 gender = VoiceGender.NEUTRAL,
                 dialogueCount = 0,
                 chaptersAppeared = chapterCount,
-                sampleLine = "故事缓缓展开，夜色笼罩了远方的山谷。",
+                sampleLine = "The story begins quietly, as night settles over the far side of the valley.",
                 colorHex = 0xFF64748B
             )
         )
 
         sortedNamed.forEachIndexed { idx, (name, cnt) ->
-            val gender = inferGender(
-                name = name,
-                defF = definitiveFemale[name] ?: 0,
-                defM = definitiveMale[name] ?: 0,
-                nearF = nearFemale[name] ?: 0,
-                nearM = nearMale[name] ?: 0,
-                intro = introSnippets[name].orEmpty()
-            )
-            val summary = introSnippets[name]?.takeIf { it.isNotBlank() }
-                ?: if (idx == 0) "全书第一高频核心主角" else "主要登场人物"
+            val gender = inferGender(name, merged.nearFemale[name] ?: 0, merged.nearMale[name] ?: 0)
+            val spread = merged.spread[name]?.size ?: 1
+            val summary = when {
+                idx == 0 -> "Speaks most often in this book"
+                spread > 1 -> "Speaks in $spread chapters"
+                else -> "Speaking character"
+            }
             result.add(
                 CharacterProfile(
-                    id = "char_${idx + 1}_$name",
+                    id = "char_${idx + 1}_" + name.replace(ID_UNSAFE, "_"),
                     rankOrder = idx + 1,
                     canonicalName = name,
                     roleSummary = summary,
                     gender = gender,
                     dialogueCount = cnt,
-                    chaptersAppeared = mergedSpread[name]?.size ?: 1,
-                    sampleLine = sampleLines[name] ?: "“这一战，绝不能退！”",
+                    chaptersAppeared = spread,
+                    sampleLine = merged.samples[name] ?: "“I have something to say about that.”",
+                    aliases = aliasesFor(name),
                     colorHex = PALETTE[idx % PALETTE.size]
                 )
             )
         }
 
-        // 兜底其他男声 / 其他女声（超出用户设定 Top-X 的龙套角色自动按性别归入）
         result.add(
             CharacterProfile(
                 id = ID_OTHER_MALE,
                 rankOrder = 998,
-                canonicalName = "其他男性角色",
-                roleSummary = "超出 Top-X 的次要男配与路人兜底",
+                canonicalName = "Other male characters",
+                roleSummary = "Minor male characters share this voice",
                 gender = VoiceGender.MALE,
                 dialogueCount = 0,
                 chaptersAppeared = chapterCount,
-                sampleLine = "“各位且慢，容老夫说一句公道话。”",
+                sampleLine = "“One moment, if you please. Let me say a word.”",
                 colorHex = 0xFF0EA5E9
             )
         )
@@ -274,12 +296,12 @@ object FastCastScanner {
             CharacterProfile(
                 id = ID_OTHER_FEMALE,
                 rankOrder = 999,
-                canonicalName = "其他女性角色",
-                roleSummary = "超出 Top-X 的次要女配与路人兜底",
+                canonicalName = "Other female characters",
+                roleSummary = "Minor female characters share this voice",
                 gender = VoiceGender.FEMALE,
                 dialogueCount = 0,
                 chaptersAppeared = chapterCount,
-                sampleLine = "“公子留步，前面山路险峻，请多加小心。”",
+                sampleLine = "“Mind the path ahead. It gets steep after the bridge.”",
                 colorHex = 0xFFEC4899
             )
         )
@@ -292,10 +314,15 @@ object FastCastScanner {
         )
     }
 
+    // -------------------------------------------------------------------------------------
+    // Per-chapter script
+    // -------------------------------------------------------------------------------------
+
     /**
-     * 逐章精确拆解为「旁白 + 具体角色台词」剧本流，自动遵守用户设定的 Top-X (1~30) 分拆规则：
-     *  - topX == 1: 全书所有台词统一归属旁白；
-     *  - topX >= 2: 排名前 (topX - 1) 的实名角色保留独立 ID，其余角色自动按性别归入「其他男声 / 其他女声」。
+     * Splits one chapter into narration and dialogue lines, following the Top-X setting:
+     *  - topX == 1: the narrator reads everything;
+     *  - topX >= 2: the first (topX - 1) named characters keep their own voice, and everyone else
+     *    falls back to the shared "other male" / "other female" voices.
      */
     fun parseChapterScript(
         paragraphs: List<String>,
@@ -304,40 +331,83 @@ object FastCastScanner {
     ): List<ScriptLine> {
         val clampedX = topX.coerceIn(1, MAX_TOP_NAMED)
         val narrator = bookCharacters.firstOrNull { it.id == ID_NARRATOR }
-            ?: CharacterProfile(ID_NARRATOR, 0, "旁白", "", VoiceGender.NEUTRAL, 0, 1, "")
+            ?: CharacterProfile(ID_NARRATOR, 0, NARRATOR_NAME, "", VoiceGender.NEUTRAL, 0, 1, "")
         val namedAll = bookCharacters.filter { it.rankOrder in 1..MAX_TOP_NAMED }.sortedBy { it.rankOrder }
         val activeNamedIds = namedAll.take((clampedX - 1).coerceAtLeast(0)).map { it.id }.toSet()
-        val byName = namedAll.associateBy { it.canonicalName }
-        val aliasToChar = HashMap<String, CharacterProfile>()
-        namedAll.forEach { cp -> cp.aliases.forEach { al -> aliasToChar[al] = cp } }
 
-        // 章内动态称谓绑定（例如“她名为顾淑琴”前后出现的“美妇”自动绑定到顾淑琴）
-        val chapterAliasMap = HashMap<String, CharacterProfile>()
+        // Every way a character can be referred to ("Anna Reyes", "Anna"), longest first. A short
+        // form shared by two characters ("Reyes" for a husband and wife) is dropped as ambiguous.
+        val formOwners = HashMap<String, MutableList<CharacterProfile>>()
+        for (cp in namedAll) {
+            val forms = (listOf(cp.canonicalName) + cp.aliases + aliasesFor(cp.canonicalName)).distinct()
+            for (f in forms) formOwners.getOrPut(f) { ArrayList() }.add(cp)
+        }
+        val matchers: List<Pair<Regex, CharacterProfile>> = formOwners.entries
+            .filter { it.value.size == 1 || it.key == it.value.first().canonicalName }
+            .sortedByDescending { it.key.length }
+            .map { Regex("""\b${Regex.escape(it.key)}\b""") to it.value.first() }
+
         var recentMale: CharacterProfile? = null
         var recentFemale: CharacterProfile? = null
         val recentSpeakers = ArrayDeque<CharacterProfile>()
 
-        fun updateMentioned(text: String) {
-            for (cp in namedAll) {
-                if (text.contains(cp.canonicalName)) {
-                    if (cp.gender == VoiceGender.FEMALE) recentFemale = cp
-                    else if (cp.gender == VoiceGender.MALE) recentMale = cp
-                    // 同一段落里出现称谓时建立章内绑定
-                    if (cp.gender == VoiceGender.FEMALE) {
-                        for (al in FEMALE_ALIAS_MAP) if (text.contains(al)) chapterAliasMap[al] = cp
-                    } else if (cp.gender == VoiceGender.MALE) {
-                        for (al in MALE_ALIAS_MAP) if (text.contains(al)) chapterAliasMap[al] = cp
-                    }
-                }
+        fun firstMention(text: String): Pair<Int, CharacterProfile>? {
+            var best: Pair<Int, CharacterProfile>? = null
+            for ((rx, cp) in matchers) {
+                val pos = rx.find(text)?.range?.first ?: continue
+                if (best == null || pos < best!!.first) best = pos to cp
             }
+            return best
+        }
+
+        // A speaker who is named but is not in the cast list ("said the Porter", a one-scene
+        // character) gets a temporary profile, so the line goes to the shared male/female voice
+        // instead of being pinned on whoever spoke last.
+        val unlisted = HashMap<String, CharacterProfile>()
+
+        fun lookup(rawName: String): CharacterProfile? {
+            val name = normalizeName(rawName) ?: return null
+            firstMention(name)?.let { return it.second }
+            return unlisted.getOrPut(name) {
+                CharacterProfile(
+                    id = "unlisted_" + name.replace(ID_UNSAFE, "_"),
+                    rankOrder = UNLISTED_RANK,
+                    canonicalName = name,
+                    roleSummary = "",
+                    gender = inferGender(name, 0, 0),
+                    dialogueCount = 0,
+                    chaptersAppeared = 1,
+                    sampleLine = ""
+                )
+            }
+        }
+
+        fun unnamed(phrase: String): CharacterProfile? {
+            val label = phrase.trim().replace(Regex("""\s+"""), " ").replaceFirstChar { it.lowercase() }
+            // "the others", "the same" and similar are not people
+            if (label.split(' ').size < 2 || label.split(' ').drop(1).any { it.replaceFirstChar { c -> c.uppercase() } in NOT_NAMES }) return null
+            return unlisted.getOrPut(label) {
+                val gender = when {
+                    FEMALE_NOUNS.containsMatchIn(label) -> VoiceGender.FEMALE
+                    MALE_NOUNS.containsMatchIn(label) -> VoiceGender.MALE
+                    else -> VoiceGender.NEUTRAL
+                }
+                CharacterProfile("unlisted_" + label.replace(ID_UNSAFE, "_"), UNLISTED_RANK, label, "", gender, 0, 1, "")
+            }
+        }
+
+        fun noteMentions(text: String) {
+            // the most recently named man and woman are who "he said" / "she said" point back to
+            lastMentionOfGender(text, matchers, VoiceGender.MALE)?.let { recentMale = it }
+            lastMentionOfGender(text, matchers, VoiceGender.FEMALE)?.let { recentFemale = it }
         }
 
         fun resolveToTopX(charProfile: CharacterProfile?): Pair<String, String> {
             if (clampedX <= 1 || charProfile == null) return ID_NARRATOR to narrator.canonicalName
             if (charProfile.id in activeNamedIds) return charProfile.id to charProfile.canonicalName
             return when (charProfile.gender) {
-                VoiceGender.FEMALE -> ID_OTHER_FEMALE to "其他女声(${charProfile.canonicalName})"
-                VoiceGender.MALE -> ID_OTHER_MALE to "其他男声(${charProfile.canonicalName})"
+                VoiceGender.FEMALE -> ID_OTHER_FEMALE to "Other female (${charProfile.canonicalName})"
+                VoiceGender.MALE -> ID_OTHER_MALE to "Other male (${charProfile.canonicalName})"
                 VoiceGender.NEUTRAL -> ID_NARRATOR to narrator.canonicalName
             }
         }
@@ -345,46 +415,57 @@ object FastCastScanner {
         val lines = ArrayList<ScriptLine>(paragraphs.size * 2)
         var order = 0
 
+        fun addLines(text: String, pIdx: Int, isDialogue: Boolean, charId: String, charName: String) {
+            for (seg in SentenceSplitter.splitForTts(text)) {
+                lines.add(
+                    ScriptLine(
+                        lineOrder = order++,
+                        paragraphIndex = pIdx,
+                        text = seg,
+                        isDialogue = isDialogue,
+                        characterId = charId,
+                        characterName = charName,
+                        detectedLang = SentenceSplitter.detectLanguageCode(seg)
+                    )
+                )
+            }
+        }
+
+        var previousParagraphWasDialogue = false
+
         for (pIdx in paragraphs.indices) {
             val para = paragraphs[pIdx]
-            updateMentioned(para)
-
-            val quotes = QUOTE_REGEX.findAll(para).toList()
+            // With a single voice there is nothing to cast, so paragraphs are left whole. The
+            // narrator then reads complete sentences instead of fragments cut at every quotation mark.
+            val quotes = if (clampedX <= 1) emptyList() else findQuotes(para)
             if (quotes.isEmpty()) {
-                for (seg in SentenceSplitter.splitForTts(para)) {
-                    lines.add(
-                        ScriptLine(
-                            lineOrder = order++,
-                            paragraphIndex = pIdx,
-                            text = seg,
-                            isDialogue = false,
-                            characterId = ID_NARRATOR,
-                            characterName = narrator.canonicalName,
-                            detectedLang = SentenceSplitter.detectLanguageCode(seg)
-                        )
-                    )
-                }
+                noteMentions(para)
+                addLines(para, pIdx, false, ID_NARRATOR, narrator.canonicalName)
+                previousParagraphWasDialogue = false
                 continue
             }
 
-            // 推断本段对话说话人
-            val preQuoteText = para.substring(0, quotes.first().range.first)
-            val postQuoteText = para.substring((quotes.last().range.last + 1).coerceAtMost(para.length))
-            val nextPara = paragraphs.getOrNull(pIdx + 1).orEmpty()
-            val prevPara = paragraphs.getOrNull(pIdx - 1).orEmpty()
+            // narration of this paragraph with the quotations blanked out
+            val narration = StringBuilder(para)
+            for (q in quotes) for (i in q.range) narration.setCharAt(i, ' ')
+            val narrationText = narration.toString()
+
+            // someone named in the lead-in ("Mrs. Whitlow came down the pier.") is who a following
+            // "she said" refers to
+            noteMentions(narrationText.substring(0, quotes.first().range.first))
 
             val speaker = detectParagraphSpeaker(
-                preQuoteText = preQuoteText,
-                postQuoteText = postQuoteText,
-                prevPara = prevPara,
-                nextPara = nextPara,
-                namedAll = namedAll,
-                aliasToChar = aliasToChar,
-                chapterAliasMap = chapterAliasMap,
+                narration = narrationText,
+                quoteRanges = quotes.map { it.range },
+                lookup = ::lookup,
+                unnamed = ::unnamed,
+                firstMention = ::firstMention,
                 recentMale = recentMale,
                 recentFemale = recentFemale,
-                recentSpeakers = recentSpeakers
+                recentSpeakers = recentSpeakers,
+                continuesConversation = previousParagraphWasDialogue
             )
+            noteMentions(narrationText)
             if (speaker != null) {
                 recentSpeakers.addLast(speaker)
                 if (recentSpeakers.size > 6) recentSpeakers.removeFirst()
@@ -393,158 +474,250 @@ object FastCastScanner {
             }
             val (finalId, finalName) = resolveToTopX(speaker)
 
-            // 交替切分本段的旁白部分与引号台词部分
             var cursor = 0
             for (qm in quotes) {
                 if (qm.range.first > cursor) {
                     val narrPart = para.substring(cursor, qm.range.first).trim()
-                    if (narrPart.isNotEmpty()) {
-                        for (seg in SentenceSplitter.splitForTts(narrPart)) {
-                            lines.add(
-                                ScriptLine(order++, pIdx, seg, false, ID_NARRATOR, narrator.canonicalName, SentenceSplitter.detectLanguageCode(seg))
-                            )
-                        }
-                    }
+                    if (hasSpeakableText(narrPart)) addLines(narrPart, pIdx, false, ID_NARRATOR, narrator.canonicalName)
                 }
                 val dlgText = qm.groupValues[1].trim()
-                if (dlgText.isNotEmpty()) {
-                    for (seg in SentenceSplitter.splitForTts(dlgText)) {
-                        lines.add(
-                            ScriptLine(order++, pIdx, seg, true, finalId, finalName, SentenceSplitter.detectLanguageCode(seg))
-                        )
-                    }
-                }
+                if (hasSpeakableText(dlgText)) addLines(dlgText, pIdx, true, finalId, finalName)
                 cursor = qm.range.last + 1
             }
             if (cursor < para.length) {
                 val tailNarr = para.substring(cursor).trim()
-                if (tailNarr.isNotEmpty()) {
-                    for (seg in SentenceSplitter.splitForTts(tailNarr)) {
-                        lines.add(
-                            ScriptLine(order++, pIdx, seg, false, ID_NARRATOR, narrator.canonicalName, SentenceSplitter.detectLanguageCode(seg))
-                        )
-                    }
-                }
+                if (hasSpeakableText(tailNarr)) addLines(tailNarr, pIdx, false, ID_NARRATOR, narrator.canonicalName)
             }
+            previousParagraphWasDialogue = true
         }
         return lines
     }
 
+    private fun findQuotes(para: String): List<MatchResult> {
+        val doubles = DOUBLE_QUOTE.findAll(para).toList()
+        if (doubles.isNotEmpty()) return doubles
+        return SINGLE_QUOTE.findAll(para).toList()
+    }
+
+    private fun hasSpeakableText(text: String): Boolean = text.any { it.isLetterOrDigit() }
+
+    private fun lastMentionOfGender(
+        text: String,
+        matchers: List<Pair<Regex, CharacterProfile>>,
+        gender: VoiceGender
+    ): CharacterProfile? {
+        var bestPos = -1
+        var best: CharacterProfile? = null
+        for ((rx, cp) in matchers) {
+            if (cp.gender != gender) continue
+            val pos = rx.findAll(text).lastOrNull()?.range?.first ?: continue
+            if (pos > bestPos) {
+                bestPos = pos
+                best = cp
+            }
+        }
+        return best
+    }
+
     private fun detectParagraphSpeaker(
-        preQuoteText: String,
-        postQuoteText: String,
-        prevPara: String,
-        nextPara: String,
-        namedAll: List<CharacterProfile>,
-        aliasToChar: Map<String, CharacterProfile>,
-        chapterAliasMap: Map<String, CharacterProfile>,
+        narration: String,
+        quoteRanges: List<IntRange>,
+        lookup: (String) -> CharacterProfile?,
+        unnamed: (String) -> CharacterProfile?,
+        firstMention: (String) -> Pair<Int, CharacterProfile>?,
         recentMale: CharacterProfile?,
         recentFemale: CharacterProfile?,
-        recentSpeakers: ArrayDeque<CharacterProfile>
+        recentSpeakers: ArrayDeque<CharacterProfile>,
+        continuesConversation: Boolean
     ): CharacterProfile? {
-        fun matchExplicit(s: String): CharacterProfile? {
-            if (s.isBlank()) return null
-            // 优先匹配最靠近引号的实名角色
-            var best: CharacterProfile? = null
-            var bestPos = -1
-            for (cp in namedAll) {
-                val pos = s.lastIndexOf(cp.canonicalName)
-                if (pos > bestPos) {
-                    bestPos = pos
-                    best = cp
+        val firstQuoteStart = quoteRanges.first().first
+        if (narration.isNotBlank()) {
+            // 1. An explicit attribution with a name: "said Anna" / "Anna said". When there are
+            //    several, the one closest to a quotation mark wins, so in
+            //    "...," said Anna. Tom nodded.   the speaker is Anna, and in
+            //    "...?" Tom asked Anna.          the speaker is Tom.
+            fun gapToQuote(r: IntRange): Int = quoteRanges.minOf { q ->
+                when {
+                    r.last < q.first -> q.first - r.last
+                    r.first > q.last -> r.first - q.last
+                    else -> 0
                 }
             }
-            if (best != null) return best
-            for ((al, cp) in aliasToChar) if (s.contains(al)) return cp
-            for ((al, cp) in chapterAliasMap) if (s.contains(al)) return cp
-            return null
-        }
+            var best: CharacterProfile? = null
+            var bestGap = Int.MAX_VALUE
+            for (rx in listOf(ATTR_NAME_VERB, ATTR_VERB_NAME)) {
+                for (m in rx.findAll(narration)) {
+                    val cp = lookup(m.groupValues[1]) ?: continue
+                    val gap = gapToQuote(m.range)
+                    if (gap < bestGap) {
+                        bestGap = gap
+                        best = cp
+                    }
+                }
+            }
+            val he = ATTR_HE.containsMatchIn(narration)
+            val she = ATTR_SHE.containsMatchIn(narration)
+            val pronounGender = when {
+                she && !he -> VoiceGender.FEMALE
+                he && !she -> VoiceGender.MALE
+                else -> null
+            }
+            // an unlisted speaker of unknown gender takes it from "he said" / "she said"
+            fun withPronoun(cp: CharacterProfile): CharacterProfile =
+                if (cp.rankOrder == UNLISTED_RANK && cp.gender == VoiceGender.NEUTRAL && pronounGender != null) {
+                    cp.copy(gender = pronounGender)
+                } else cp
 
-        // 1. 同行引号前实名或称谓
-        matchExplicit(preQuoteText)?.let { return it }
-        // 2. 同行引号前单字代词“她/他”（解决“说罢，她转头念道：‘渊儿，随我来。’”！）
-        if (preQuoteText.contains('她') && recentFemale != null) return recentFemale
-        if (preQuoteText.contains('他') && recentMale != null) return recentMale
-        // 3. 同行引号后归属
-        matchExplicit(postQuoteText)?.let { return it }
-        // 4. 下一段开头后置归属（解决《九阳通天》第1章“夫人呀…” \n 秦衷转头安慰道）
-        if (nextPara.isNotEmpty() && !nextPara.contains('“')) {
-            val head = nextPara.take(18)
-            matchExplicit(head)?.let { return it }
-            if (head.startsWith("她") && recentFemale != null) return recentFemale
-            if (head.startsWith("他") && recentMale != null) return recentMale
+            best?.let { return withPronoun(it) }
+            // 1b. An unnamed speaker: "said the old man" / "the driver said".
+            (ATTR_VERB_THE.find(narration) ?: ATTR_THE_VERB.find(narration))?.let { m ->
+                unnamed(m.groupValues[1])?.let { return withPronoun(it) }
+            }
+            // 2. A named character acting just before the quotation: Anna looked up. "..."
+            //    The subject is normally the first name in that last sentence. If "she said"
+            //    follows and that character is a man, the pronoun rule below decides instead.
+            val before = narration.substring(0, firstQuoteStart.coerceAtMost(narration.length)).trim()
+            val lastSentence = SentenceSplitter.latinSentences(before).lastOrNull().orEmpty()
+            val subject = firstMention(lastSentence)?.second
+                ?: SUBJECT_AT_START.find(lastSentence)?.let { m -> lookup(m.groupValues[1]) }
+            if (subject != null) {
+                val candidate = withPronoun(subject)
+                if (pronounGender == null || candidate.gender == pronounGender || candidate.gender == VoiceGender.NEUTRAL) {
+                    return candidate
+                }
+            }
+            // 3. A pronoun attribution: "he said" / "she asked".
+            if (pronounGender == VoiceGender.FEMALE && recentFemale != null) return recentFemale
+            if (pronounGender == VoiceGender.MALE && recentMale != null) return recentMale
+            // 4. A named character acting right after it: "..." Anna looked away.
+            val afterStart = (quoteRanges.first().last + 1).coerceAtMost(narration.length)
+            val after = narration.substring(afterStart).trimStart()
+            firstMention(after.take(60))?.let { return it.second }
         }
-        // 5. 上一段纯叙述主语承接
-        if (prevPara.isNotEmpty() && !prevPara.contains('“')) {
-            matchExplicit(prevPara.take(16))?.let { return it }
-        }
-        // 6. 双人交替连续对话奇偶轮询
-        if (recentSpeakers.size >= 2) {
+        // 5. Unattributed lines in a running conversation alternate between the last two speakers.
+        if (continuesConversation && recentSpeakers.size >= 2) {
             val prev2 = recentSpeakers.elementAt(recentSpeakers.size - 2)
             val prev1 = recentSpeakers.last()
             if (prev2.id != prev1.id) return prev2
         }
-        return recentSpeakers.lastOrNull()
+        return if (continuesConversation) recentSpeakers.lastOrNull() else null
     }
 
-    private fun isCandidateName(name: String): Boolean {
-        if (name.length !in 2..3) return false
-        if (name[0] !in SURNAMES) return false
-        return name.none { it in STOP_CHARS }
-    }
+    // -------------------------------------------------------------------------------------
+    // Names
+    // -------------------------------------------------------------------------------------
 
-    private fun accumulateNearGender(
-        name: String,
-        ch: String,
-        startIdx: Int,
-        nearF: MutableMap<String, Int>,
-        nearM: MutableMap<String, Int>
-    ) {
-        val s = (startIdx - 8).coerceAtLeast(0)
-        val e = (startIdx + name.length + 14).coerceAtMost(ch.length)
-        val seg = ch.substring(s, e)
-        if (FEMALE_STRICT_CUES.any { seg.contains(it) }) {
-            nearF[name] = (nearF[name] ?: 0) + 1
+    /** Cleans a matched name: "Mr Reyes" -> "Mr. Reyes". Returns null for words that are not names. */
+    internal fun normalizeName(raw: String): String? {
+        val words = raw.trim().split(Regex("""\s+""")).toMutableList()
+        if (words.isEmpty()) return null
+        var title: String? = null
+        val first = words[0].trimEnd('.')
+        if (Regex("""^$TITLES$""").matches(first) && words.size >= 2) {
+            title = first
+            words.removeAt(0)
         }
-        if (MALE_STRICT_CUES.any { seg.contains(it) }) {
-            nearM[name] = (nearM[name] ?: 0) + 1
+        // a second capitalised word is often the start of the next sentence, not a surname
+        while (words.size > 1 && words.last() in NOT_NAMES) words.removeAt(words.lastIndex)
+        if (words.any { it in NOT_NAMES }) {
+            // "Then Anna" -> "Anna"
+            words.removeAll { it in NOT_NAMES }
         }
+        if (words.isEmpty()) return null
+        val body = words.joinToString(" ")
+        if (body.length < 2) return null
+        return if (title != null) "${abbreviateTitle(title)} $body" else body
     }
 
-    private fun inferGender(
-        name: String,
-        defF: Int,
-        defM: Int,
-        nearF: Int,
-        nearM: Int,
-        intro: String
-    ): VoiceGender {
-        // 第 1 层：明确定义句一票定音（如“他叫林渊”“她名为顾淑琴”“师妹名为赵采莲”）
-        var fScore = defF * 50.0
-        var mScore = defM * 50.0
-        if (intro.contains("她") || FEMALE_STRICT_CUES.any { intro.contains(it) }) fScore += 25.0
-        if (intro.contains("他叫$name") || intro.contains("他名为$name") || MALE_STRICT_CUES.any { intro.contains(it) }) mScore += 25.0
+    private fun abbreviateTitle(title: String): String = when (title) {
+        "Mr", "Mrs", "Ms", "Dr", "Prof", "Capt" -> "$title."
+        else -> title
+    }
 
-        // 第 2 层：名字用字先验（稳定不受同场异性干扰）
-        val given = name.substring(1)
-        if (given.any { it in FEMALE_NAME_CHARS }) fScore += 12.0
-        if (given.any { it in MALE_NAME_CHARS }) mScore += 12.0
+    /** Shorter forms a character is also known by: "Anna Reyes" -> "Anna"; "Mr. Reyes" -> "Reyes". */
+    internal fun aliasesFor(name: String): List<String> {
+        val titled = TITLE_PREFIX_REGEX.containsMatchIn(name)
+        val body = TITLE_PREFIX_REGEX.replace(name, "")
+        val parts = body.split(' ').filter { it.isNotEmpty() }
+        val out = ArrayList<String>(3)
+        if (titled) {
+            // "Uncle Ned" is called "Ned"; "Mr. Reyes" is called "Reyes"
+            out.add(parts.last())
+            if (name.contains('.')) out.add(name.replace(".", ""))
+        } else if (parts.size >= 2) {
+            out.add(parts.first())
+        }
+        return out.filter { it != name && it !in NOT_NAMES && it.length >= 2 }.distinct()
+    }
 
-        // 第 3 层：紧邻性别修饰语加权（封顶防止高频主角被同场异性淹没）
-        fScore += nearF.coerceAtMost(10) * 1.5
-        mScore += nearM.coerceAtMost(10) * 1.5
+    private class MergedNames(
+        val counts: HashMap<String, Int>,
+        val spread: HashMap<String, MutableSet<Int>>,
+        val nearFemale: HashMap<String, Int>,
+        val nearMale: HashMap<String, Int>,
+        val samples: HashMap<String, String>
+    )
+
+    private fun mergeNameForms(
+        rawCounts: Map<String, Int>,
+        chapSpread: Map<String, MutableSet<Int>>,
+        nearFemale: Map<String, Int>,
+        nearMale: Map<String, Int>,
+        sampleLines: Map<String, String>
+    ): MergedNames {
+        // A short form is folded into a longer form when exactly one longer form owns it.
+        val owners = HashMap<String, MutableList<String>>()
+        for (name in rawCounts.keys) {
+            for (alias in aliasesFor(name)) owners.getOrPut(alias) { ArrayList() }.add(name)
+        }
+        val target = HashMap<String, String>()
+        for (name in rawCounts.keys) {
+            val longer = owners[name]?.distinct().orEmpty().filter { it != name }
+            target[name] = if (longer.size == 1) longer.first() else name
+        }
+        // keep the form readers see most often as the display name
+        val groups = rawCounts.keys.groupBy { target[it] ?: it }
+        val counts = HashMap<String, Int>()
+        val spread = HashMap<String, MutableSet<Int>>()
+        val nf = HashMap<String, Int>()
+        val nm = HashMap<String, Int>()
+        val samples = HashMap<String, String>()
+        for ((longName, members) in groups) {
+            val all = (members + longName).distinct()
+            val display = all.filter { it in rawCounts }.maxWithOrNull(
+                compareBy<String> { rawCounts[it] ?: 0 }.thenBy { it.length }
+            ) ?: longName
+            // prefer the fuller form unless the short form is far more common
+            val key = if ((rawCounts[longName] ?: 0) * 4 >= (rawCounts[display] ?: 0)) longName else display
+            counts[key] = all.sumOf { rawCounts[it] ?: 0 }
+            spread[key] = all.flatMapTo(HashSet()) { chapSpread[it].orEmpty() }
+            nf[key] = all.sumOf { nearFemale[it] ?: 0 }
+            nm[key] = all.sumOf { nearMale[it] ?: 0 }
+            all.firstNotNullOfOrNull { sampleLines[it] }?.let { samples[key] = it }
+        }
+        return MergedNames(counts, spread, nf, nm, samples)
+    }
+
+    private fun inferGender(name: String, nearF: Int, nearM: Int): VoiceGender {
+        var fScore = 0.0
+        var mScore = 0.0
+        if (FEMALE_TITLE_REGEX.containsMatchIn(name)) fScore += 50.0
+        if (MALE_TITLE_REGEX.containsMatchIn(name)) mScore += 50.0
+
+        val body = TITLE_PREFIX_REGEX.replace(name, "")
+        val firstWord = body.substringBefore(' ')
+        if (firstWord in FEMALE_NAMES) fScore += 12.0
+        if (firstWord in MALE_NAMES) mScore += 12.0
+
+        // pronouns that followed this character's attributions, capped so that one scene cannot
+        // outvote a title or a well-known first name
+        fScore += nearF.coerceAtMost(12) * 1.5
+        mScore += nearM.coerceAtMost(12) * 1.5
 
         return when {
             fScore > mScore + 1.0 -> VoiceGender.FEMALE
             mScore > fScore + 1.0 -> VoiceGender.MALE
             else -> VoiceGender.NEUTRAL
         }
-    }
-
-    private fun cleanSummarySnippet(raw: String): String {
-        return raw.replace(Regex("""[\r\n\u3000\s]+"""), " ")
-            .trim()
-            .trimStart('，', '。', '！', '？', '、', '”', '“')
-            .take(32)
     }
 }

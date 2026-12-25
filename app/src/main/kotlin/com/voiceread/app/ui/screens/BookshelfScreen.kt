@@ -70,14 +70,14 @@ fun BookshelfScreen(
         ) {
             Column {
                 Text(
-                    text = "声阅",
+                    text = "VoiceRead",
                     color = colors.textPrimary,
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.8).sp
                 )
                 Text(
-                    text = "端侧离线 · 多人有声剧书架",
+                    text = "Offline audiobooks in your own voices",
                     color = colors.textSecondary,
                     fontSize = 12.5.sp
                 )
@@ -93,7 +93,7 @@ fun BookshelfScreen(
                 ) {
                     Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("导入书籍", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Import book", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -116,7 +116,7 @@ fun BookshelfScreen(
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = importStatus.ifBlank { "正在流式建章并自动扫描全书主要人物…" },
+                        text = importStatus.ifBlank { "Indexing chapters and scanning characters…" },
                         color = colors.accent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
@@ -154,14 +154,14 @@ fun BookshelfScreen(
                     }
                     Spacer(Modifier.height(18.dp))
                     Text(
-                        text = "你的私人有声书架还是空的",
+                        text = "Your library is empty",
                         color = colors.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "支持导入本地 EPUB 或超大 TXT 小说（自动识别 GBK / UTF-8），导入后 2 秒内自动拆解主要人物并搭配你刻录的声线",
+                        text = "Import a local EPUB or TXT book. Chapters and characters are detected automatically and matched to the voices you've saved.",
                         color = colors.textSecondary,
                         fontSize = 13.5.sp,
                         lineHeight = 21.sp
@@ -173,7 +173,7 @@ fun BookshelfScreen(
                         modifier = Modifier.clickable(onClick = onImportBookClick)
                     ) {
                         Text(
-                            text = "导入第一本 EPUB / TXT",
+                            text = "Import your first EPUB / TXT",
                             color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -249,14 +249,14 @@ private fun BookCardRow(
                     IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
                         Icon(
                             Icons.Rounded.DeleteOutline,
-                            contentDescription = "删除书籍",
+                            contentDescription = "Delete book",
                             tint = colors.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
                 Text(
-                    text = "${book.author} · ${book.format} · 共 ${book.totalChapters} 章",
+                    text = "${book.author} · ${book.format} · ${book.totalChapters} chapters",
                     color = colors.textSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -290,7 +290,7 @@ private fun BookCardRow(
                             Icon(Icons.Rounded.Groups, null, tint = colors.accent, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "配音 Top-${book.castTopX}",
+                                text = "Cast: top ${book.castTopX}",
                                 color = colors.accent,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -298,7 +298,7 @@ private fun BookCardRow(
                         }
                     }
                     Text(
-                        text = "第 ${book.lastChapterIndex + 1} 章",
+                        text = "Chapter ${book.lastChapterIndex + 1}",
                         color = colors.textSecondary,
                         fontSize = 11.5.sp
                     )

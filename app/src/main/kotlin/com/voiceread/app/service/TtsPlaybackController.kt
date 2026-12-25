@@ -7,6 +7,7 @@ import android.content.ServiceConnection
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.PlaybackParams
 import android.os.DeadObjectException
 import android.os.IBinder
 import android.util.Log
@@ -105,8 +106,8 @@ class TtsPlaybackController(
         const val BUILTIN_CUSTOM_VOICE_ID = "builtin_custom_vits"
         const val BUILTIN_CUSTOM_VOICE_SID0_ID = "builtin_custom_vits_sid0"
         const val BUILTIN_CUSTOM_VOICE_SID1_ID = "builtin_custom_vits_sid1"
-        private const val BUILTIN_CUSTOM_VOICE_NAME = "清润女声 · 离线原声"
-        private const val BUILTIN_CUSTOM_VOICE_SID1_NAME = "温婉女声 · 离线原声"
+        private const val BUILTIN_CUSTOM_VOICE_NAME = "Built-in female voice 1 (Chinese)"
+        private const val BUILTIN_CUSTOM_VOICE_SID1_NAME = "Built-in female voice 2 (Chinese)"
         private const val PREBUFFER_FAST_SEC = 0.6f
         private const val PREBUFFER_QWEN_SEC = 3.5f
 
@@ -233,7 +234,7 @@ class TtsPlaybackController(
             }
         } catch (_: DeadObjectException) {
             daemon = null
-            loadErrorDetail = "本地语音引擎意外中断，请重试"
+            loadErrorDetail = "The speech engine stopped unexpectedly. Try again."
             false
         } catch (t: Throwable) {
             loadErrorDetail = t.message?.take(80).orEmpty()
@@ -252,12 +253,12 @@ class TtsPlaybackController(
         val reason = loadErrorDetail.ifBlank { nativeErr.take(80) }
         val hint = when {
             engineId == ModelDownloadManager.PACK_TTS_CUSTOM_VITS && !modelManager.isCustomVitsReady() ->
-                "专属定制模型文件缺失，请前往「模型」页导入模型包"
+                "Model files are missing. Import the pack on the Models tab."
             engineId != ModelDownloadManager.PACK_TTS_CUSTOM_VITS &&
                 (!modelManager.activeTalkerGgufFile().isFile || !modelManager.activeCodecGgufFile().isFile) ->
-                "本地模型文件缺失，请前往「模型」页重新下载"
-            reason.isNotBlank() -> "本地引擎加载失败：$reason"
-            else -> "本地引擎加载失败，请稍后重试或切换模型"
+                "Model files are missing. Download them on the Models tab."
+            reason.isNotBlank() -> "Speech engine failed to load: $reason"
+            else -> "Speech engine failed to load. Try again or switch models."
         }
         return Triple(false, hint, DEFAULT_SAMPLE_RATE)
     }
@@ -283,8 +284,26 @@ class TtsPlaybackController(
         val changed = kotlin.math.abs(_state.value.playbackSpeed - clamped) > 0.005f
         prefs.edit().putFloat(KEY_SPEED, clamped).apply()
         _state.value = _state.value.copy(playbackSpeed = clamped)
-        if (changed && _state.value.isPlaying) {
+        val isCustomVits =
+            modelManager.resolveEffectiveTtsEngineId() == ModelDownloadManager.PACK_TTS_CUSTOM_VITS
+        if (changed && _state.value.isPlaying && isCustomVits) {
             hotRestartCurrentLine()
+        }
+        applyTrackSpeed()
+    }
+
+    /**
+     * English fork: Qwen3-TTS has no synthesis-time speed control, so speed is applied at playback
+     * with Android's pitch-preserving time stretch. The Chinese VITS engine bakes speed into the
+     * audio it generates, so its track always plays at 1.0x.
+     */
+    private fun applyTrackSpeed() {
+        val track = audioTrack ?: return
+        val isCustomVits =
+            modelManager.resolveEffectiveTtsEngineId() == ModelDownloadManager.PACK_TTS_CUSTOM_VITS
+        val speed = if (isCustomVits) 1.0f else _state.value.playbackSpeed.coerceIn(0.65f, 1.80f)
+        runCatching {
+            track.playbackParams = PlaybackParams().setSpeed(speed).setPitch(1.0f)
         }
     }
 
@@ -463,7 +482,7 @@ class TtsPlaybackController(
             stopPlaybackFgs()
             _state.value = _state.value.copy(
                 isPlaying = false,
-                statusHint = "请先在「声线」页采集或导入一条声线，即可开听多人有声剧"
+                statusHint = "Add a voice on the Voices tab first, then press play."
             )
             return
         }
@@ -490,7 +509,7 @@ class TtsPlaybackController(
             stopPlaybackFgs()
             _state.value = _state.value.copy(
                 isPlaying = false,
-                statusHint = "请先在「模型」页导入专属定制引擎或下载离线语音引擎"
+                statusHint = "Download a speech engine on the Models tab first."
             )
             return
         }
@@ -516,7 +535,7 @@ class TtsPlaybackController(
                 bookTitle = bookTitle,
                 chapterIndex = chapterIndex,
                 chapterTitle = chapterTitle,
-                statusHint = if (firstCached) "正在从本地缓存秒播…" else "正在启动本地语音引擎…"
+                statusHint = if (firstCached) "Playing from cache…" else "Starting the speech engine…"
             )
 
             var activeDaemon: ITtsDaemon? = null
@@ -526,12 +545,12 @@ class TtsPlaybackController(
             suspend fun ensureEngineReadyForSynthesis(): ITtsDaemon? {
                 if (engineLoaded && activeDaemon != null) return activeDaemon
                 if (!modelManager.isTtsCoreReady()) {
-                    _state.value = _state.value.copy(statusHint = "后续句子未缓存，请前往「模型」页准备语音引擎")
+                    _state.value = _state.value.copy(statusHint = "The next lines aren't cached. Set up a speech engine on the Models tab.")
                     return null
                 }
                 val d = ensureDaemonBound()
                 if (d == null) {
-                    _state.value = _state.value.copy(statusHint = "无法连接本地语音引擎")
+                    _state.value = _state.value.copy(statusHint = "Can't connect to the speech engine")
                     return null
                 }
                 val (ok, errHint, loadedSr) = loadActiveEngineOnDaemon(d)
@@ -555,7 +574,7 @@ class TtsPlaybackController(
                 var activeLineMeta: PlaybackPacket.LineStarted? = null
 
                 fun applyLineMeta(meta: PlaybackPacket.LineStarted) {
-                    val cacheBadge = if (meta.fromCache) " · 离线缓存" else ""
+                    val cacheBadge = if (meta.fromCache) " · cached" else ""
                     _state.value = _state.value.copy(
                         currentLineOrder = meta.lineOrder,
                         currentLineText = meta.text,
@@ -564,7 +583,7 @@ class TtsPlaybackController(
                         currentVoiceName = meta.voiceName,
                         currentCharacterColor = meta.colorHex,
                         currentLineFromCache = meta.fromCache,
-                        statusHint = "正在朗读 · ${meta.characterName}（${meta.voiceName}$cacheBadge）"
+                        statusHint = "Reading · ${meta.characterName} (${meta.voiceName}$cacheBadge)"
                     )
                     launch { onProgressUpdated(bookId, chapterIndex, meta.lineOrder) }
                 }
@@ -609,7 +628,7 @@ class TtsPlaybackController(
                                     currentVoiceName = pkt.voiceName,
                                     currentCharacterColor = pkt.colorHex,
                                     currentLineFromCache = false,
-                                    statusHint = "正在缓冲首句 · ${pkt.characterName}（${pkt.voiceName}）…"
+                                    statusHint = "Buffering first line · ${pkt.characterName} (${pkt.voiceName})…"
                                 )
                             } else if (isPrebuffering) {
                                 flushPrebuffer()
@@ -745,7 +764,7 @@ class TtsPlaybackController(
                                 engineLoaded = false
                             }
                             if (errMsg.isNotBlank()) {
-                                _state.value = _state.value.copy(statusHint = "朗读中断：$errMsg")
+                                _state.value = _state.value.copy(statusHint = "Reading stopped: $errMsg")
                             }
                             if (status == -4) {
                                 finishedNormally = false
@@ -818,9 +837,9 @@ class TtsPlaybackController(
                         daemon = null
                         activeDaemon = null
                         engineLoaded = false
-                        lineDone.complete(-4 to "本地语音引擎意外中断，请重试")
+                        lineDone.complete(-4 to "The speech engine stopped unexpectedly. Try again.")
                     } catch (t: Throwable) {
-                        lineDone.complete(-3 to (t.message ?: "合成异常"))
+                        lineDone.complete(-3 to (t.message ?: "Synthesis error"))
                     }
                     val (status, errMsg) = lineDone.await()
                     if (!isActive || status == -5) {
@@ -831,7 +850,7 @@ class TtsPlaybackController(
                         audioCache.writeLinePcm(cacheKey, concatFloatArrays(lineAccum), activeSr)
                     } else if (status != 0) {
                         if (errMsg.isNotBlank()) {
-                            _state.value = _state.value.copy(statusHint = "朗读中断：$errMsg")
+                            _state.value = _state.value.copy(statusHint = "Reading stopped: $errMsg")
                         }
                         if (status == -4) {
                             finishedNormally = false
@@ -856,7 +875,7 @@ class TtsPlaybackController(
                     _state.value = _state.value.copy(
                         isPlaying = false,
                         isSynthesizing = false,
-                        statusHint = "本章朗读完毕"
+                        statusHint = "Chapter finished"
                     )
                     onChapterFinished()
                 } else {
@@ -879,7 +898,7 @@ class TtsPlaybackController(
     ) {
         if (scriptLines.isEmpty()) return
         if (!modelManager.isTtsCoreReady()) {
-            _state.value = _state.value.copy(statusHint = "请先在「模型」页导入或下载离线语音引擎")
+            _state.value = _state.value.copy(statusHint = "Download a speech engine on the Models tab first.")
             return
         }
         val engineId = modelManager.resolveEffectiveTtsEngineId()
@@ -892,7 +911,7 @@ class TtsPlaybackController(
             voices.firstOrNull { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
         }
         if (fallbackVoice == null) {
-            _state.value = _state.value.copy(statusHint = "请先在「声线」页采集或导入一条声线")
+            _state.value = _state.value.copy(statusHint = "Add a voice on the Voices tab first.")
             return
         }
 
@@ -906,7 +925,7 @@ class TtsPlaybackController(
         val langOverride = _state.value.languageOverride
         val total = scriptLines.size
 
-        startPlaybackFgs("缓存 · $bookTitle")
+        startPlaybackFgs("Caching · $bookTitle")
 
         precacheJob = scope.launch {
             val keys = scriptLines.map { line ->
@@ -924,7 +943,7 @@ class TtsPlaybackController(
                     precacheChapterIndex = chapterIndex,
                     precacheDone = total,
                     precacheTotal = total,
-                    statusHint = "本章已全部离线缓存（$total/$total 句），随时零耗电秒播"
+                    statusHint = "Whole chapter cached ($total/$total lines). It will play instantly."
                 )
                 return@launch
             }
@@ -935,13 +954,13 @@ class TtsPlaybackController(
                 precacheChapterIndex = chapterIndex,
                 precacheDone = done,
                 precacheTotal = total,
-                statusHint = "正在缓存本章（$done/$total）…"
+                statusHint = "Caching chapter ($done/$total)…"
             )
 
             val d = ensureDaemonBound()
             if (d == null) {
                 stopPlaybackFgs()
-                _state.value = _state.value.copy(isPrecaching = false, statusHint = "无法连接本地语音引擎")
+                _state.value = _state.value.copy(isPrecaching = false, statusHint = "Can't connect to the speech engine")
                 return@launch
             }
             val (ok, errHint, activeSr) = loadActiveEngineOnDaemon(d)
@@ -982,12 +1001,12 @@ class TtsPlaybackController(
                         done++
                         _state.value = _state.value.copy(
                             precacheDone = done,
-                            statusHint = "正在缓存本章（$done/$total）…"
+                            statusHint = "Caching chapter ($done/$total)…"
                         )
                     } else if (status == -4) {
                         daemon = null
                         aborted = true
-                        _state.value = _state.value.copy(statusHint = "缓存中断：$errMsg")
+                        _state.value = _state.value.copy(statusHint = "Caching stopped: $errMsg")
                         break
                     }
                     continue
@@ -1028,9 +1047,9 @@ class TtsPlaybackController(
                     )
                 } catch (_: DeadObjectException) {
                     daemon = null
-                    lineDone.complete(-4 to "本地语音引擎意外中断")
+                    lineDone.complete(-4 to "The speech engine stopped unexpectedly")
                 } catch (t: Throwable) {
-                    lineDone.complete(-3 to (t.message ?: "缓存合成异常"))
+                    lineDone.complete(-3 to (t.message ?: "Caching error"))
                 }
 
                 val (status, errMsg) = lineDone.await()
@@ -1043,11 +1062,11 @@ class TtsPlaybackController(
                     done++
                     _state.value = _state.value.copy(
                         precacheDone = done,
-                        statusHint = "正在缓存本章（$done/$total）…"
+                        statusHint = "Caching chapter ($done/$total)…"
                     )
                 } else if (status == -4) {
                     aborted = true
-                    _state.value = _state.value.copy(statusHint = "缓存中断：$errMsg")
+                    _state.value = _state.value.copy(statusHint = "Caching stopped: $errMsg")
                     break
                 }
             }
@@ -1057,7 +1076,7 @@ class TtsPlaybackController(
                 _state.value = _state.value.copy(
                     isPrecaching = false,
                     precacheDone = done,
-                    statusHint = if (aborted) "已暂停缓存（已保存 $done/$total 句）" else "本章缓存完成（$done/$total 句），现可零耗电秒播"
+                    statusHint = if (aborted) "Caching paused ($done/$total lines saved)" else "Chapter cached ($done/$total lines). It will play instantly."
                 )
             }
         }
@@ -1115,9 +1134,9 @@ class TtsPlaybackController(
                     }
                 )
             } catch (_: DeadObjectException) {
-                done.complete(-4 to "本地语音引擎意外中断，请重试")
+                done.complete(-4 to "The speech engine stopped unexpectedly. Try again.")
             } catch (t: Throwable) {
-                done.complete(-3 to (t.message ?: "合成异常"))
+                done.complete(-3 to (t.message ?: "Synthesis error"))
             }
             val (status, errMsg) = done.await()
             if (status != 0) return Triple(status, errMsg, FloatArray(0))
@@ -1169,7 +1188,7 @@ class TtsPlaybackController(
             if (stopFgs) stopPlaybackFgs()
             _state.value = _state.value.copy(
                 isPrecaching = false,
-                statusHint = "已停止章节缓存（已完成句子已保留）"
+                statusHint = "Caching stopped (finished lines kept)"
             )
         }
     }
@@ -1198,7 +1217,7 @@ class TtsPlaybackController(
         if (spkPath.isBlank() && File(assigned.cleanWavPath).isFile) {
             if (showHint) {
                 _state.value = _state.value.copy(
-                    statusHint = "首次提取「${assigned.customName}」声纹特征（仅首次）…"
+                    statusHint = "Building the voiceprint for “${assigned.customName}” (first time only)…"
                 )
             }
             val extractedOk = runCatching {
@@ -1258,7 +1277,7 @@ class TtsPlaybackController(
         fgsActive = false
         _state.value = _state.value.copy(
             ttsProcessAlive = false,
-            statusHint = "已释放本地推理引擎内存"
+            statusHint = "Speech engine memory released"
         )
     }
 
@@ -1311,7 +1330,10 @@ class TtsPlaybackController(
      */
     private fun ensureAudioTrackStarted(sampleRate: Int) {
         val safeSr = sampleRate.takeIf { it in 8000..96000 } ?: DEFAULT_SAMPLE_RATE
-        if (audioTrack != null && audioTrackSampleRate == safeSr) return
+        if (audioTrack != null && audioTrackSampleRate == safeSr) {
+            applyTrackSpeed()
+            return
+        }
         releaseAudioTrack()
         val minBuf = AudioTrack.getMinBufferSize(
             safeSr,
@@ -1337,6 +1359,7 @@ class TtsPlaybackController(
             .build()
             .apply { play() }
         audioTrackSampleRate = safeSr
+        applyTrackSpeed()
         Log.i(TAG, "Started native AudioTrack at ${safeSr}Hz (zero resampling)")
     }
 }

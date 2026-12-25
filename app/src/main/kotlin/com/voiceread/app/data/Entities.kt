@@ -34,7 +34,7 @@ data class BookEntity(
     val format: String, // TXT, EPUB
     val coverSeed: Int = 0,
     val totalChapters: Int = 0,
-    val castTopX: Int = 3, // 默认 3: 旁白 + 第1主角 + 第2主角 + 其他男女兜底 (范围 1..30)
+    val castTopX: Int = 1, // English fork: default 1 = one narrator voice reads everything (range 1..30)
     val castAnalysisMode: String = "FAST_ZERO_MODEL", // FAST_ZERO_MODEL | LOCAL_AI_DIRECTOR
     val lastChapterIndex: Int = 0,
     val lastLineOrder: Int = 0,

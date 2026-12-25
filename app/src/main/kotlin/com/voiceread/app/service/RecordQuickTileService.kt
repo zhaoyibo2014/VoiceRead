@@ -18,7 +18,7 @@ class RecordQuickTileService : TileService() {
         val active = FloatingRecorderService.isOverlayRunning.value || VoiceRecorderService.state.value.isRecording
         qsTile?.apply {
             state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-            subtitle = if (active) "点击关闭悬浮球" else "开启悬浮球录声"
+            subtitle = if (active) "Tap to close recorder" else "Open floating recorder"
             updateTile()
         }
     }
@@ -29,7 +29,7 @@ class RecordQuickTileService : TileService() {
             startService(Intent(this, FloatingRecorderService::class.java).setAction(FloatingRecorderService.ACTION_HIDE))
             qsTile?.apply {
                 state = Tile.STATE_INACTIVE
-                subtitle = "开启悬浮球录声"
+                subtitle = "Open floating recorder"
                 updateTile()
             }
             return
@@ -42,7 +42,7 @@ class RecordQuickTileService : TileService() {
             )
             qsTile?.apply {
                 state = Tile.STATE_ACTIVE
-                subtitle = "点击关闭悬浮球"
+                subtitle = "Tap to close recorder"
                 updateTile()
             }
         } else {

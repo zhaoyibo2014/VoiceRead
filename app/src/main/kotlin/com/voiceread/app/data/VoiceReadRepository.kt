@@ -40,7 +40,7 @@ class VoiceReadRepository(
         val dst = File(booksDir, "$bookId.$ext")
         context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(dst).use { output -> input.copyTo(output) }
-        } ?: error("无法读取所选电子书文件")
+        } ?: error("Can't read the selected book file")
         importBookFromLocalFile(dst, displayName.substringBeforeLast('.'))
     }
 
@@ -169,12 +169,12 @@ class VoiceReadRepository(
      * 以及用户本地录制与本地导入的全部自定义声线。
      */
     private suspend fun buildCastCandidateVoices(): List<VoiceSlotInfo> {
-        val builtIns = com.voiceread.app.service.TtsPlaybackController.builtInBertVoices().map { it.toSlotInfo() }
-        val builtInIds = builtIns.map { it.voiceId }.toSet()
-        val userVoices = db.voiceProfileDao().getAll()
+        // English fork: the built-in voices belong to the Chinese-only engine, so casting
+        // uses only the voices the user has recorded or imported.
+        val builtInIds = com.voiceread.app.service.TtsPlaybackController.builtInBertVoices().map { it.id }.toSet()
+        return db.voiceProfileDao().getAll()
             .filter { it.id !in builtInIds }
             .map { it.toSlotInfo() }
-        return builtIns + userVoices
     }
 
     suspend fun updateBookTopX(bookId: String, topX: Int) = withContext(Dispatchers.IO) {

@@ -69,7 +69,7 @@ class TtsDaemonService : Service() {
         when (intent?.action) {
             ACTION_START_PLAYBACK_FGS -> {
                 mainHandler.removeCallbacks(idleKillRunnable)
-                val title = intent.getStringExtra(EXTRA_BOOK_TITLE).orEmpty().ifBlank { "声阅有声剧" }
+                val title = intent.getStringExtra(EXTRA_BOOK_TITLE).orEmpty().ifBlank { "VoiceRead audiobook" }
                 promoteToPlaybackForeground(title)
             }
             ACTION_STOP_PLAYBACK_FGS -> {
@@ -84,11 +84,11 @@ class TtsDaemonService : Service() {
         runCatching {
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "声阅有声朗读", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "VoiceRead reading", NotificationManager.IMPORTANCE_LOW)
             )
             val notif = Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("正在朗读 · $bookTitle")
-                .setContentText("端侧离线多人演播进行中")
+                .setContentTitle("Reading · $bookTitle")
+                .setContentText("Reading offline on this device")
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setOngoing(true)
                 .build()
@@ -334,7 +334,7 @@ class TtsDaemonService : Service() {
                         EngineMode.CUSTOM_VITS -> {
                             val ce = customVitsEngine
                             if (ce == null) {
-                                callback.onComplete(-1, "定制 VITS 语音引擎尚未加载")
+                                callback.onComplete(-1, "Chinese VITS engine not loaded")
                                 return@execute
                             }
                             val st = ce.synthesizeStream(
@@ -354,7 +354,7 @@ class TtsDaemonService : Service() {
                         EngineMode.FAST_CLONE -> {
                             val fe = fastEngine
                             if (fe == null) {
-                                callback.onComplete(-1, "极速语音引擎尚未加载")
+                                callback.onComplete(-1, "Fast engine not loaded")
                                 return@execute
                             }
                             val fallbackPcm = if (spkEmbPath.isNullOrBlank() || !File(spkEmbPath).isFile) {
@@ -375,7 +375,7 @@ class TtsDaemonService : Service() {
                         EngineMode.QWEN -> {
                             val h = handleRef.get()
                             if (h == 0L) {
-                                callback.onComplete(-1, "TTS 模型尚未加载")
+                                callback.onComplete(-1, "Speech model not loaded")
                                 return@execute
                             }
                             val fallbackPcm = if (spkEmbPath.isNullOrBlank() || !File(spkEmbPath).isFile) {
@@ -403,11 +403,11 @@ class TtsDaemonService : Service() {
                         }
 
                         EngineMode.NONE -> {
-                            runCatching { callback.onComplete(-1, "TTS 模型尚未加载") }
+                            runCatching { callback.onComplete(-1, "Speech model not loaded") }
                         }
                     }
                 } catch (t: Throwable) {
-                    runCatching { callback.onComplete(-3, t.message ?: "合成异常") }
+                    runCatching { callback.onComplete(-3, t.message ?: "Synthesis error") }
                 } finally {
                     resetIdleTimer()
                 }

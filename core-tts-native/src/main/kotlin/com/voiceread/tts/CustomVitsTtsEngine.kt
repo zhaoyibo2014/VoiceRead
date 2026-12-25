@@ -56,7 +56,7 @@ internal class CustomVitsTtsEngine private constructor(
 
             val missing = listOf(modelFile, tokensFile).firstOrNull { !it.isFile }
             if (missing != null) {
-                lastError = "定制 VITS 模型文件缺失：${missing.name}"
+                lastError = "Chinese VITS model file missing: ${missing.name}"
                 Log.e(TAG, lastError)
                 return null
             }
@@ -101,7 +101,7 @@ internal class CustomVitsTtsEngine private constructor(
                 )
                 CustomVitsTtsEngine(root, loadedTts, sr, nSpk)
             } catch (t: Throwable) {
-                lastError = t.message ?: "定制 VITS 引擎初始化失败"
+                lastError = t.message ?: "Chinese VITS engine failed to start"
                 Log.e(TAG, "CustomVits load failed", t)
                 runCatching { loadedTts?.release() }
                 null
@@ -227,7 +227,7 @@ internal class CustomVitsTtsEngine private constructor(
             0
         } catch (t: Throwable) {
             if (cancelFlag.get()) return -5
-            lastError = t.message ?: "定制 VITS 合成异常"
+            lastError = t.message ?: "Chinese VITS synthesis error"
             Log.e(TAG, "CustomVits synthesize failed", t)
             -2
         }

@@ -3,9 +3,9 @@ package com.voiceread.purify
 import kotlin.math.sqrt
 
 enum class DetectedVoiceGender(val label: String, val code: String) {
-    MALE("男声", "MALE"),
-    FEMALE("女声", "FEMALE"),
-    NEUTRAL("中性", "NEUTRAL")
+    MALE("Male", "MALE"),
+    FEMALE("Female", "FEMALE"),
+    NEUTRAL("Neutral", "NEUTRAL")
 }
 
 data class PitchGenderResult(

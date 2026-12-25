@@ -97,7 +97,7 @@ internal class CustomVitsWithBertEngine private constructor(
             val bertFile = resolveBertModelFile(root)
             val vitsFile = resolveVitsModelFile(root)
             if (bertFile == null || vitsFile == null) {
-                lastError = "真 BERT 引擎缺少 bert_zh_int8.onnx 或 VITS ONNX 权重"
+                lastError = "Chinese BERT engine is missing bert_zh_int8.onnx or the VITS weights"
                 log.severe(lastError)
                 return null
             }
@@ -144,7 +144,7 @@ internal class CustomVitsWithBertEngine private constructor(
                 )
                 CustomVitsWithBertEngine(root, g2p, env, bertSess!!, vitsSess!!, sr, nSpk)
             } catch (t: Throwable) {
-                lastError = t.message ?: "真 BERT VITS 引擎初始化失败"
+                lastError = t.message ?: "Chinese BERT VITS engine failed to start"
                 log.log(Level.SEVERE, "CustomVitsWithBert load failed", t)
                 runCatching { bertSess?.close() }
                 runCatching { vitsSess?.close() }
@@ -304,7 +304,7 @@ internal class CustomVitsWithBertEngine private constructor(
             0
         } catch (t: Throwable) {
             if (cancelFlag.get()) return -5
-            lastError = t.message ?: "真 BERT VITS 合成异常"
+            lastError = t.message ?: "Chinese BERT VITS synthesis error"
             log.log(Level.SEVERE, "CustomVitsWithBert synthesize failed", t)
             -2
         }

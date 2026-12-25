@@ -47,8 +47,8 @@ enum class DspPreset(
 ) {
     WARM_GUARD(
         id = "warm_guard",
-        displayName = "温润护耳",
-        shortDescription = "默认推荐 · 柔化齿音与高频颗粒，长听不累耳",
+        displayName = "Warm",
+        shortDescription = "Default · softens sibilance for long listening",
         warmthGainDb = 1.3,
         deessMaxReductionDb = 3.5,
         highShelfHz = 7800.0,
@@ -56,8 +56,8 @@ enum class DspPreset(
     ),
     CLEAR_BRIGHT(
         id = "clear_bright",
-        displayName = "清晰明亮",
-        shortDescription = "轻度去齿音 · 保留更多明亮度与咬字细节",
+        displayName = "Bright",
+        shortDescription = "Light de-essing · keeps more detail",
         warmthGainDb = 1.0,
         deessMaxReductionDb = 2.5,
         highShelfHz = 8000.0,
@@ -65,8 +65,8 @@ enum class DspPreset(
     ),
     RAW_BYPASS(
         id = "raw",
-        displayName = "原始直出",
-        shortDescription = "关闭 EQ 与去齿音 · 仅做 -18 LUFS 响度对齐与防削波",
+        displayName = "Raw",
+        shortDescription = "No EQ or de-essing · loudness levelling only",
         bypassEqDeess = true
     );
 

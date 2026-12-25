@@ -15,9 +15,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 enum class ReaderThemeMode(val displayName: String) {
-    MORNING_PAPER("暖润纸感"),
-    WARM_PARCHMENT("复古羊皮"),
-    OBSIDIAN_NIGHT("极夜墨黑")
+    MORNING_PAPER("Warm paper"),
+    WARM_PARCHMENT("Parchment"),
+    OBSIDIAN_NIGHT("Night")
 }
 
 @Immutable

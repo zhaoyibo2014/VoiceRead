@@ -59,15 +59,15 @@ class ModelDownloadManager(context: Context) {
         )
 
         fun displayNameForEngine(packId: String): String = when (packId) {
-            PACK_TTS_CUSTOM_VITS -> "专属定制引擎 (44.1kHz)"
-            PACK_TTS_17B_HQ -> "1.7B 旗舰剧场引擎"
-            else -> "离线语音引擎"
+            PACK_TTS_CUSTOM_VITS -> "Built-in Chinese engine"
+            PACK_TTS_17B_HQ -> "Qwen3-TTS 1.7B"
+            else -> "Offline speech engine"
         }
 
         fun shortLabelForEngine(packId: String): String = when (packId) {
-            PACK_TTS_CUSTOM_VITS -> "专属定制"
-            PACK_TTS_17B_HQ -> "1.7B 旗舰"
-            else -> "本地引擎"
+            PACK_TTS_CUSTOM_VITS -> "Chinese"
+            PACK_TTS_17B_HQ -> "Qwen3 1.7B"
+            else -> "Local"
         }
 
         private fun hfFile(
@@ -107,9 +107,9 @@ class ModelDownloadManager(context: Context) {
     val packs: StateFlow<List<ModelPackUiState>> = _packs.asStateFlow()
 
     private val _activeTtsEngineId = MutableStateFlow(
-        prefs.getString(KEY_ACTIVE_TTS, PACK_TTS_CUSTOM_VITS)
+        prefs.getString(KEY_ACTIVE_TTS, PACK_TTS_17B_HQ)
             ?.takeIf { it in ALL_TTS_PACK_IDS }
-            ?: PACK_TTS_CUSTOM_VITS
+            ?: PACK_TTS_17B_HQ
     )
     val activeTtsEngineId: StateFlow<String> = _activeTtsEngineId.asStateFlow()
 
@@ -165,9 +165,10 @@ class ModelDownloadManager(context: Context) {
         val pref = _activeTtsEngineId.value
         if (pref == PACK_TTS_CUSTOM_VITS && isCustomVitsReady()) return PACK_TTS_CUSTOM_VITS
         if (pref == PACK_TTS_17B_HQ && is17bReady()) return PACK_TTS_17B_HQ
-        if (isCustomVitsReady()) return PACK_TTS_CUSTOM_VITS
+        // English fork: Qwen3-TTS is the default engine; the Chinese-only VITS engine is legacy.
         if (is17bReady()) return PACK_TTS_17B_HQ
-        return PACK_TTS_CUSTOM_VITS
+        if (isCustomVitsReady()) return PACK_TTS_CUSTOM_VITS
+        return PACK_TTS_17B_HQ
     }
 
     fun activeTtsTierTag(): String = when (resolveEffectiveTtsEngineId()) {
@@ -249,7 +250,7 @@ class ModelDownloadManager(context: Context) {
                     val outFile = File(stagingDir, rawName)
                     val outCanon = outFile.canonicalPath
                     if (!outCanon.startsWith(stagingCanon)) {
-                        error("检测到非法压缩包路径：$rawName")
+                        error("Unsafe path in zip: $rawName")
                     }
                     if (entry.isDirectory) {
                         outFile.mkdirs()
@@ -268,7 +269,7 @@ class ModelDownloadManager(context: Context) {
                     zis.closeEntry()
                 }
             }
-            if (extractedCount == 0) error("压缩包内未找到模型文件")
+            if (extractedCount == 0) error("No model files found in the zip")
 
             // 定位 VITS 权重所在目录（兼容真 BERT 双 ONNX 包与旧版 model.onnx 包）
             val bertOnnx = stagingDir.walkTopDown()
@@ -277,20 +278,20 @@ class ModelDownloadManager(context: Context) {
                 val rootCandidate = bertOnnx.parentFile ?: stagingDir
                 val hasVits = listOf("melo_2female_bert_fp32.onnx", "melo_3spk_bert_fp32.onnx", "vits_bert_fp32.onnx", "model.onnx")
                     .any { File(rootCandidate, it).isFile }
-                if (!hasVits) error("真 BERT 模型包缺少 VITS ONNX 权重文件")
+                if (!hasVits) error("Model pack is missing the VITS ONNX weights")
                 if (!File(rootCandidate, "g2p_assets/jieba_dict.txt").isFile) {
-                    error("真 BERT 模型包缺少 g2p_assets/jieba_dict.txt")
+                    error("Model pack is missing g2p_assets/jieba_dict.txt")
                 }
                 rootCandidate
             } else {
                 val modelOnnx = stagingDir.walkTopDown()
                     .firstOrNull { it.isFile && it.name == "model.onnx" }
-                    ?: error("压缩包缺少 model.onnx 或 bert_zh_int8.onnx")
+                    ?: error("Zip is missing model.onnx or bert_zh_int8.onnx")
                 val legacyRoot = modelOnnx.parentFile ?: stagingDir
                 val tokensFile = File(legacyRoot, "tokens.txt")
                 val lexiconFile = File(legacyRoot, "lexicon.txt")
                 if (!tokensFile.isFile || !lexiconFile.isFile) {
-                    error("压缩包缺少 tokens.txt 或 lexicon.txt")
+                    error("Zip is missing tokens.txt or lexicon.txt")
                 }
                 legacyRoot
             }
@@ -315,7 +316,7 @@ class ModelDownloadManager(context: Context) {
             if (backupDir.exists()) backupDir.deleteRecursively()
 
             refreshStatus()
-            if (!isCustomVitsReady()) error("模型包校验未通过，请确认包含完整 model.onnx / tokens.txt / lexicon.txt")
+            if (!isCustomVitsReady()) error("Model pack failed verification. It needs model.onnx, tokens.txt and lexicon.txt.")
             selectActiveTtsEngine(PACK_TTS_CUSTOM_VITS)
             updatePack(PACK_TTS_CUSTOM_VITS) {
                 it.copy(isDownloading = false, isDownloaded = true, progress = 1f, error = null)
@@ -324,7 +325,7 @@ class ModelDownloadManager(context: Context) {
         } catch (t: Throwable) {
             runCatching { stagingDir.deleteRecursively() }
             updatePack(PACK_TTS_CUSTOM_VITS) {
-                it.copy(isDownloading = false, progress = 0f, error = t.message ?: "导入模型包失败")
+                it.copy(isDownloading = false, progress = 0f, error = t.message ?: "Model pack import failed")
             }
             Result.failure(t)
         }
@@ -336,7 +337,7 @@ class ModelDownloadManager(context: Context) {
             refreshStatus()
             if (!isPackDownloaded(pack)) {
                 updatePack(packId) {
-                    it.copy(error = "请点击导入本地模型包 (.zip)，或推送至 files/models/custom_vits/")
+                    it.copy(error = "Import a model pack (.zip) to use this engine")
                 }
             }
             return@withContext
@@ -353,7 +354,9 @@ class ModelDownloadManager(context: Context) {
                     (spec.sha256.isNullOrBlank() || computeFileSha256(dst).equals(spec.sha256, ignoreCase = true))
                 if (!alreadyValid) {
                     val primary = if (useMirrorSource) spec.mirrorUrl else spec.primaryUrl
-                    val fallback = if (useMirrorSource) spec.primaryUrl else spec.mirrorUrl
+                    // English fork: never fall back to the China mirror unless it was switched on.
+                    // With the mirror off, the second attempt resumes from the same host.
+                    val fallback = spec.primaryUrl
                     try {
                         downloadFileWithResume(
                             urlStr = primary,
@@ -385,7 +388,12 @@ class ModelDownloadManager(context: Context) {
                 selectActiveTtsEngine(packId)
             }
         } catch (t: Throwable) {
-            updatePack(packId) { it.copy(isDownloading = false, error = t.message ?: "下载中断，点击可断点续传") }
+            updatePack(packId) {
+                it.copy(
+                    isDownloading = false,
+                    error = "Download failed (${t.message ?: t.javaClass.simpleName}). Tap to resume."
+                )
+            }
         }
     }
 
@@ -482,13 +490,13 @@ class ModelDownloadManager(context: Context) {
             val actual = computeFileSha256(partFile)
             if (!actual.equals(expectedSha256.trim(), ignoreCase = true)) {
                 partFile.delete()
-                error("文件校验失败 (SHA-256 不匹配)，请重新下载")
+                error("File check failed (SHA-256 mismatch). Download again.")
             }
         }
         if (dst.exists()) dst.delete()
         if (!partFile.renameTo(dst)) {
             partFile.delete()
-            error("原子落盘失败：${dst.name}")
+            error("Couldn't save file: ${dst.name}")
         }
     }
 
@@ -500,8 +508,8 @@ class ModelDownloadManager(context: Context) {
         val list = listOf(
             ModelPackUiState(
                 id = PACK_TTS_CUSTOM_VITS,
-                title = "专属定制离线引擎 (MeloTTS FP32 · 44.1kHz)",
-                subtitle = "单阶段端到端原生 44.1kHz 直出 · 免参考音频、零重采样损毁，内置温润护耳 DSP 与声学无损变速",
+                title = "Built-in Chinese engine (MeloTTS)",
+                subtitle = "Chinese-only voices. Needs a model pack imported from a zip file.",
                 category = ModelPackCategory.TTS_CORE,
                 sizeLabel = "~183 MB",
                 isRequired = true,
@@ -515,11 +523,11 @@ class ModelDownloadManager(context: Context) {
             ),
             ModelPackUiState(
                 id = PACK_TTS_17B_HQ,
-                title = "旗舰剧场语音引擎 (1.7B · 高还原)",
-                subtitle = "Qwen3-TTS-1.7B-Base (Q4_K_M) + 12Hz Tokenizer (Q8_0) · 还原度与气息细节拉满，建议搭配「缓存本章」享用",
+                title = "Qwen3-TTS 1.7B voice engine",
+                subtitle = "Qwen3-TTS-1.7B-Base (Q4_K_M) + 12Hz Tokenizer (Q8_0) · Reads English and nine other languages in any voice you add. Best with “Cache chapter”.",
                 category = ModelPackCategory.TTS_CORE,
                 sizeLabel = "~1.51 GB",
-                isRequired = false,
+                isRequired = true,
                 isDownloaded = false,
                 files = listOf(
                     ModelFileSpec(
@@ -538,8 +546,8 @@ class ModelDownloadManager(context: Context) {
             ),
             ModelPackUiState(
                 id = "purify_lite",
-                title = "端侧人声净化包 (去噪 + 自动选段)",
-                subtitle = "GTCRN 降噪去混响 + Silero VAD 优选黄金干声 · 用完即销进程 0 残留",
+                title = "Voice cleanup pack (denoise + auto-trim)",
+                subtitle = "GTCRN noise removal + Silero VAD · keeps the clearest stretch of speech",
                 category = ModelPackCategory.AUDIO_PURIFY,
                 sizeLabel = "~1.2 MB",
                 isRequired = false,
@@ -561,8 +569,8 @@ class ModelDownloadManager(context: Context) {
             ),
             ModelPackUiState(
                 id = "asr_sensevoice",
-                title = "高保真自动字幕识别 (可选)",
-                subtitle = "SenseVoice INT8 多语离线转写 · 进一步拉满 ICL 克隆语气神韵",
+                title = "Automatic transcription (optional)",
+                subtitle = "SenseVoice INT8 offline transcription · writes down what your clip says, which improves the clone",
                 category = ModelPackCategory.ASR_ICL,
                 sizeLabel = "~228 MB",
                 isRequired = false,
@@ -584,8 +592,8 @@ class ModelDownloadManager(context: Context) {
             ),
             ModelPackUiState(
                 id = "director_qwen3_06b",
-                title = "本地 AI 剧本导演 (可选 · 复杂群戏精修)",
-                subtitle = "Qwen3-0.6B-Instruct (Q4_K_M) · 保底已有零模型引擎，此包专为 3 人以上群戏消歧",
+                title = "Local AI director (optional)",
+                subtitle = "Qwen3-0.6B-Instruct (Q4_K_M) · works out who is speaking in scenes with three or more characters",
                 category = ModelPackCategory.AI_DIRECTOR,
                 sizeLabel = "~400 MB",
                 isRequired = false,
@@ -600,8 +608,9 @@ class ModelDownloadManager(context: Context) {
                 )
             )
         )
-        return list.map { pack ->
-            pack.copy(isDownloaded = isPackDownloaded(pack))
-        }
+        // English fork: the Chinese-only VITS pack is hidden unless it is already installed.
+        return list
+            .filter { it.id != PACK_TTS_CUSTOM_VITS || isCustomVitsReady() }
+            .map { pack -> pack.copy(isDownloaded = isPackDownloaded(pack)) }
     }
 }

@@ -36,7 +36,7 @@ object MediaAudioExtractor {
                 }
             }
             if (audioTrackIndex < 0 || format == null) {
-                error("媒体文件中未找到音轨: ${file.name}")
+                error("No audio track found in ${file.name}")
             }
             extractor.selectTrack(audioTrackIndex)
 

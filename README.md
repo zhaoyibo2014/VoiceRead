@@ -1,3 +1,17 @@
+> **English fork.** This fork turns VoiceRead into an English-first app. It is unofficial and
+> experimental; the original project is [zhaoyibo2014/VoiceRead](https://github.com/zhaoyibo2014/VoiceRead).
+>
+> What is different here:
+> - The whole interface is in English.
+> - Qwen3-TTS is the default engine. The Chinese-only MeloTTS engine and its built-in voices are hidden.
+> - English text is split into whole sentences (the original limits were tuned for Chinese characters).
+> - The character scanner understands English dialogue ("...," said Anna) instead of Chinese names.
+> - English chapter headings in TXT books and HTML entities in EPUBs are handled.
+> - Reading speed works with Qwen3-TTS, and model downloads no longer fall back to a China-only mirror.
+> - The app ID is `com.voiceread.app.en`, so it installs alongside the original.
+>
+> The rest of this README is the original project's and describes the Chinese app.
+
 <div align="center">
   <img src="docs/logo.png" alt="VoiceRead Logo" width="116" />
   <h1>VoiceRead (声阅)</h1>

@@ -1,14 +1,14 @@
 package com.voiceread.cast
 
 enum class VoiceGender(val displayLabel: String, val symbol: String) {
-    MALE("男声", "♂"),
-    FEMALE("女声", "♀"),
-    NEUTRAL("中性", "◎")
+    MALE("Male", "♂"),
+    FEMALE("Female", "♀"),
+    NEUTRAL("Neutral", "◎")
 }
 
 enum class CastAnalysisMode(val displayName: String) {
-    FAST_ZERO_MODEL("极速零模型"),
-    LOCAL_AI_DIRECTOR("本地 AI 导演")
+    FAST_ZERO_MODEL("Fast scan"),
+    LOCAL_AI_DIRECTOR("Local AI director")
 }
 
 /**

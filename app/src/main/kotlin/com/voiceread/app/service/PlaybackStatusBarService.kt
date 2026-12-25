@@ -123,10 +123,10 @@ class PlaybackStatusBarService : Service() {
     private fun updateMediaSession(st: PlaybackUiState) {
         val session = mediaSession ?: return
         val meta = MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, st.bookTitle.ifBlank { "声阅听书" })
+            .putString(MediaMetadata.METADATA_KEY_TITLE, st.bookTitle.ifBlank { "VoiceRead playback" })
             .putString(
                 MediaMetadata.METADATA_KEY_ARTIST,
-                st.chapterTitle.ifBlank { st.currentVoiceName.ifBlank { "离线专属引擎" } }
+                st.chapterTitle.ifBlank { st.currentVoiceName.ifBlank { "Offline engine" } }
             )
             .build()
         session.setMetadata(meta)
@@ -150,7 +150,7 @@ class PlaybackStatusBarService : Service() {
         runCatching {
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "声阅有声播控", NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(CHANNEL_ID, "VoiceRead playback controls", NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false)
                     setSound(null, null)
                 }
@@ -174,11 +174,11 @@ class PlaybackStatusBarService : Service() {
                 toggleIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val title = st.bookTitle.ifBlank { "声阅听书" }
-            val statePrefix = if (st.isPlaying) "正在朗读" else "已暂停"
-            val subText = st.chapterTitle.ifBlank { st.currentVoiceName.ifBlank { "端侧离线朗读" } }
+            val title = st.bookTitle.ifBlank { "VoiceRead playback" }
+            val statePrefix = if (st.isPlaying) "Reading" else "Paused"
+            val subText = st.chapterTitle.ifBlank { st.currentVoiceName.ifBlank { "Offline reading" } }
             val toggleIcon = if (st.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-            val toggleLabel = if (st.isPlaying) "暂停" else "继续"
+            val toggleLabel = if (st.isPlaying) "Pause" else "Resume"
 
             val builder = Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(if (st.isPlaying) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause)

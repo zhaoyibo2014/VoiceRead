@@ -11,13 +11,26 @@ android {
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "com.voiceread.app"
+        // English fork: its own app ID, so it installs next to the original app instead of replacing it.
+        applicationId = "com.voiceread.app.en"
         minSdk = 29
         targetSdk = 35
         versionCode = 6
-        versionName = "1.0.0-alpha6"
+        versionName = "1.0.0-alpha6-en1"
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    // English fork: builds are signed with the keystore committed at the repository root, so every
+    // build GitHub produces can be installed over the previous one without losing downloaded models.
+    // It is a debug key with the standard public password. Do not use it for a store release.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
         }
     }
 

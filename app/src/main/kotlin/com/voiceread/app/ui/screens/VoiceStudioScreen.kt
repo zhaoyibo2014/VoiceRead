@@ -121,14 +121,14 @@ fun VoiceStudioScreen(
         item {
             Column {
                 Text(
-                    text = "声线工坊",
+                    text = "Voice Studio",
                     color = colors.textPrimary,
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.6).sp
                 )
                 Text(
-                    text = "一次采集、自定义命名并永久本地复用",
+                    text = "Capture a voice once, name it, and reuse it. Only copy voices you have permission to use.",
                     color = colors.textSecondary,
                     fontSize = 12.5.sp
                 )
@@ -167,7 +167,7 @@ fun VoiceStudioScreen(
                     modifier = Modifier.padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val modes = listOf("手机内录", "麦克风", "导入文件")
+                    val modes = listOf("Internal audio", "Microphone", "Import file")
                     modes.forEachIndexed { idx, label ->
                         val active = pagerState.currentPage == idx
                         Surface(
@@ -280,13 +280,13 @@ fun VoiceStudioScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "预置离线精调原声 (${builtInVoices.size})",
+                        text = "Built-in voices (${builtInVoices.size})",
                         color = colors.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "真 BERT 韵律 · 0ms 瞬切",
+                        text = "Chinese only · instant switch",
                         color = colors.accent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -311,13 +311,13 @@ fun VoiceStudioScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "本地录制声线 (${recordedVoices.size})",
+                    text = "Recorded voices (${recordedVoices.size})",
                     color = colors.textPrimary,
                     fontSize = 15.5.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "手机内录 / 麦克风",
+                    text = "Internal audio / mic",
                     color = colors.textSecondary,
                     fontSize = 12.sp
                 )
@@ -333,7 +333,7 @@ fun VoiceStudioScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "暂无本地录制声线。使用上方「手机内录」或「麦克风」即可录制。",
+                        text = "No recorded voices yet. Use “Internal audio” or “Microphone” above.",
                         color = colors.textSecondary,
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(14.dp)
@@ -361,13 +361,13 @@ fun VoiceStudioScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "本地上传 / 导入声线 (${importedVoices.size})",
+                    text = "Imported voices (${importedVoices.size})",
                     color = colors.textPrimary,
                     fontSize = 15.5.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "音视频文件提取",
+                    text = "From audio/video files",
                     color = colors.textSecondary,
                     fontSize = 12.sp
                 )
@@ -383,7 +383,7 @@ fun VoiceStudioScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "暂无本地导入声线。划动上方卡片到「导入本地音视频」即可上传提取。",
+                        text = "No imported voices yet. Swipe the cards above to “Import audio/video”.",
                         color = colors.textSecondary,
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(14.dp)
@@ -432,14 +432,14 @@ private fun CaptureModeCard(
     val haptics = LocalHapticFeedback.current
 
     val title = when (page) {
-        0 -> "手机内录 · 零环境杂音"
-        1 -> "麦克风直录 · 原声采集"
-        else -> "导入本地音视频"
+        0 -> "Internal audio · no room noise"
+        1 -> "Microphone · record live"
+        else -> "Import audio/video"
     }
     val hint = when (page) {
-        0 -> "直接捕获手机内部播放的纯净媒体音轨（10~15 秒），无环境杂音，录完立即自动释放通道"
-        1 -> "适合安静环境下录自己或身边人的原声（10~15 秒），保留完整 24kHz 高频泛音"
-        else -> "从手机相册或文件夹选择任意短视频、录音文件，本地自动优选 8~14 秒清晰独白"
+        0 -> "Captures 10–15 seconds of audio playing on this phone, with no room noise. Capture stops automatically."
+        1 -> "Record yourself or someone with you for 10–15 seconds in a quiet room."
+        else -> "Pick a video or recording from your phone. The clearest 8–14 seconds of speech are selected automatically."
     }
     val btnColor by animateColorAsState(
         targetValue = when {
@@ -500,7 +500,7 @@ private fun CaptureModeCard(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "正在本地净化人声并自动识别男女声…",
+                        text = "Cleaning the recording and detecting the voice type…",
                         color = colors.accent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
@@ -543,10 +543,10 @@ private fun CaptureModeCard(
                 val statusLine = when {
                     recorderState.isRecording -> {
                         val secStr = String.format("%.1fs / %.0fs", recorderState.elapsedSec, recorderState.maxSec)
-                        val sig = if (recorderState.isSignalDetected) "🔊 收到清晰人声" else "🔇 等待声音…"
+                        val sig = if (recorderState.isSignalDetected) "🔊 Hearing clear speech" else "🔇 Waiting for sound…"
                         "$secStr  ·  $sig"
                     }
-                    page == 2 -> "点击上方按钮从相册或文件夹选择音视频"
+                    page == 2 -> "Tap the button above to choose an audio or video file"
                     else -> recorderState.statusText
                 }
                 Text(
@@ -585,7 +585,7 @@ private fun CaptureModeCard(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (isFloatingBallActive) "桌面悬浮球已开启（点击收起）" else "开启桌面悬浮球（随时一键采录）",
+                                text = if (isFloatingBallActive) "Floating recorder on (tap to hide)" else "Turn on floating recorder",
                                 color = if (isFloatingBallActive) colors.accent else colors.textPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -610,11 +610,11 @@ private fun DraftSaveCard(
     val colors = LocalVoiceReadColors.current
     var customName by remember(draft.voiceId) {
         val gLabel = when (draft.detectedGender) {
-            "FEMALE" -> "女声"
-            "MALE" -> "男声"
-            else -> "声线"
+            "FEMALE" -> "Female"
+            "MALE" -> "Male"
+            else -> "Custom"
         }
-        mutableStateOf("我的$gLabel #${(draft.voiceId.hashCode() and 0xFF) % 99 + 1}")
+        mutableStateOf("$gLabel voice #${(draft.voiceId.hashCode() and 0xFF) % 99 + 1}")
     }
     var selectedGender by remember(draft.voiceId) { mutableStateOf(draft.detectedGender) }
     var refText by remember(draft.voiceId) { mutableStateOf(draft.refText) }
@@ -632,7 +632,7 @@ private fun DraftSaveCard(
                 Icon(Icons.Rounded.GraphicEq, null, tint = colors.accent, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "声线已提取就绪 · 试听并命名保存",
+                    text = "Voice ready · preview, name and save",
                     color = colors.accent,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold
@@ -664,7 +664,7 @@ private fun DraftSaveCard(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "试听降噪干声 (${String.format("%.1fs", draft.durationSec)})",
+                            text = "Preview denoised (${String.format("%.1fs", draft.durationSec)})",
                             color = if (playingClean) Color.White else colors.accent,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold
@@ -691,7 +691,7 @@ private fun DraftSaveCard(
                         )
                         Spacer(Modifier.width(3.dp))
                         Text(
-                            text = "24kHz 原声试听",
+                            text = "Preview 24 kHz original",
                             color = if (playingRaw) Color.White else colors.textSecondary,
                             fontSize = 12.5.sp
                         )
@@ -701,7 +701,7 @@ private fun DraftSaveCard(
 
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "选择用于克隆的音轨（无配乐时选 24kHz 原声保留高频泛音，还原度更高）",
+                text = "Choose the track to clone from. With no background music, the 24 kHz original sounds closer.",
                 color = colors.textSecondary,
                 fontSize = 11.5.sp
             )
@@ -715,7 +715,7 @@ private fun DraftSaveCard(
                         .clickable { useFullbandRaw = true }
                 ) {
                     Text(
-                        text = "✨ 24kHz 原声直出",
+                        text = "✨ 24 kHz original",
                         color = if (useFullbandRaw) Color.White else colors.textSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -730,7 +730,7 @@ private fun DraftSaveCard(
                         .clickable { useFullbandRaw = false }
                 ) {
                     Text(
-                        text = "🔇 降噪去杂音干声",
+                        text = "🔇 Denoised",
                         color = if (!useFullbandRaw) Color.White else colors.textSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -743,7 +743,7 @@ private fun DraftSaveCard(
             OutlinedTextField(
                 value = customName,
                 onValueChange = { customName = it },
-                label = { Text("自定义声线名称（方便连接小说角色）") },
+                label = { Text("Voice name") },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -751,13 +751,13 @@ private fun DraftSaveCard(
 
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "音高检测：${if (draft.f0MedianHz > 0) "${draft.f0MedianHz.toInt()} Hz · " else ""}确认声线性别（自动匹配男女主角）",
+                text = "Pitch: ${if (draft.f0MedianHz > 0) "${draft.f0MedianHz.toInt()} Hz · " else ""}confirm the voice type (used for auto-casting)",
                 color = colors.textSecondary,
                 fontSize = 11.5.sp
             )
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("FEMALE" to "♀ 女声", "MALE" to "♂ 男声", "NEUTRAL" to "◎ 中性/旁白").forEach { (code, label) ->
+                listOf("FEMALE" to "♀ Female", "MALE" to "♂ Male", "NEUTRAL" to "◎ Neutral / narrator").forEach { (code, label) ->
                     val chosen = selectedGender == code
                     val badgeColor = when (code) {
                         "FEMALE" -> colors.femaleBadge
@@ -784,7 +784,7 @@ private fun DraftSaveCard(
             OutlinedTextField(
                 value = refText,
                 onValueChange = { refText = it },
-                label = { Text("参考原话字幕（可选，填准可进一步提升克隆神韵）") },
+                label = { Text("Transcript of the clip (optional, improves the clone)") },
                 maxLines = 2,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -797,14 +797,14 @@ private fun DraftSaveCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onDiscard) {
-                    Text("放弃", color = colors.textSecondary)
+                    Text("Discard", color = colors.textSecondary)
                 }
                 Spacer(Modifier.width(8.dp))
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = colors.accent,
                     modifier = Modifier.clickable {
-                        onSave(customName.trim().ifEmpty { "自定义声线" }, selectedGender, refText.trim(), useFullbandRaw)
+                        onSave(customName.trim().ifEmpty { "Custom voice" }, selectedGender, refText.trim(), useFullbandRaw)
                     }
                 ) {
                     Row(
@@ -813,7 +813,7 @@ private fun DraftSaveCard(
                     ) {
                         Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text("永久保存到声线库", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Save to voice library", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -866,7 +866,7 @@ private fun BuiltInVoiceItemCard(voice: VoiceProfileEntity) {
                         color = colors.accent.copy(alpha = 0.16f)
                     ) {
                         Text(
-                            text = "预置精调 · $sidLabel",
+                            text = "Built-in · $sidLabel",
                             color = colors.accent,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -876,7 +876,7 @@ private fun BuiltInVoiceItemCard(voice: VoiceProfileEntity) {
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = "♀ 女声 · 44.1kHz 原生直出 · 剧本拆声自动可用",
+                    text = "♀ Female · Chinese only",
                     color = colors.textSecondary,
                     fontSize = 11.5.sp
                 )
@@ -900,9 +900,9 @@ private fun VoiceLibraryItemCard(
         else -> colors.accent
     }
     val genderText = when (voice.gender) {
-        "FEMALE" -> "♀ 女声"
-        "MALE" -> "♂ 男声"
-        else -> "◎ 旁白/中性"
+        "FEMALE" -> "♀ Female"
+        "MALE" -> "♂ Male"
+        else -> "◎ Narrator / neutral"
     }
 
     Surface(
@@ -925,7 +925,7 @@ private fun VoiceLibraryItemCard(
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                    contentDescription = "试听",
+                    contentDescription = "Preview",
                     tint = badgeColor,
                     modifier = Modifier.size(22.dp)
                 )
@@ -958,16 +958,16 @@ private fun VoiceLibraryItemCard(
                 Spacer(Modifier.height(3.dp))
                 val latentsReady = voice.spkEmbPath.isNotBlank()
                 Text(
-                    text = "${String.format("%.1fs", voice.durationSec)} · ${if (latentsReady) "声纹特征已就绪" else "首次朗读自动提取特征"}",
+                    text = "${String.format("%.1fs", voice.durationSec)} · ${if (latentsReady) "voiceprint ready" else "voiceprint is built on first use"}",
                     color = colors.textSecondary,
                     fontSize = 11.5.sp
                 )
             }
             IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Rounded.Edit, "重命名", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Edit, "Rename", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
             }
             IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Rounded.DeleteOutline, "删除", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.DeleteOutline, "Delete", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -986,17 +986,17 @@ private fun EditVoiceDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("编辑声线信息") },
+        title = { Text("Edit voice") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("声线名称") },
+                    label = { Text("Voice name") },
                     singleLine = true
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("FEMALE" to "♀ 女声", "MALE" to "♂ 男声", "NEUTRAL" to "◎ 中性").forEach { (code, label) ->
+                    listOf("FEMALE" to "♀ Female", "MALE" to "♂ Male", "NEUTRAL" to "◎ Neutral").forEach { (code, label) ->
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = if (gender == code) colors.accent else colors.surfaceElevated,
@@ -1014,18 +1014,18 @@ private fun EditVoiceDialog(
                 OutlinedTextField(
                     value = refText,
                     onValueChange = { refText = it },
-                    label = { Text("参考原话文本") },
+                    label = { Text("Clip transcript") },
                     maxLines = 2
                 )
             }
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(name.trim().ifEmpty { voice.customName }, gender, refText.trim()) }) {
-                Text("保存")
+                Text("Save")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
 }

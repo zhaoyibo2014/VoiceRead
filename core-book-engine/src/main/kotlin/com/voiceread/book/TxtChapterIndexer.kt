@@ -30,7 +30,7 @@ data class IndexedTxtBook(
  */
 object TxtChapterIndexer {
     private val CHAPTER_HEAD_REGEX = Regex(
-        """^\s*(第[零一二三四五六七八九十百千万两0-9]{1,8}[章节回卷集部篇][^\n]{0,42}|Chapter\s+\d+[^\n]{0,42}|序章[^\n]{0,30}|楔子[^\n]{0,30}|尾声[^\n]{0,30}|番外[^\n]{0,30})\s*$""",
+        """^\s*(第[零一二三四五六七八九十百千万两0-9]{1,8}[章节回卷集部篇][^\n]{0,42}|(?:Chapter|Part|Book|Volume)\s+(?:\d+|[IVXLC]+|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred))?)\b[^\n]{0,60}|(?:Prologue|Epilogue|Preface|Foreword|Introduction|Afterword|Interlude)\b[^\n]{0,40}|序章[^\n]{0,30}|楔子[^\n]{0,30}|尾声[^\n]{0,30}|番外[^\n]{0,30})\s*$""",
         RegexOption.IGNORE_CASE
     )
     private val TITLE_AUTHOR_REGEX = Regex("""『([^/『』]+)/作者[:：]([^』]+)』""")
@@ -117,7 +117,7 @@ object TxtChapterIndexer {
             var idx = 0
             while (pos < totalBytes) {
                 val end = minOf(pos + chunkSize, totalBytes)
-                chapters.add(ChapterIndexEntry(idx, "第 ${idx + 1} 节", pos, end))
+                chapters.add(ChapterIndexEntry(idx, "Section ${idx + 1}", pos, end))
                 pos = end
                 idx++
             }
@@ -126,7 +126,7 @@ object TxtChapterIndexer {
         val headText = headSample.toString()
         val metaMatch = TITLE_AUTHOR_REGEX.find(headText)
         val parsedTitle = metaMatch?.groupValues?.getOrNull(1)?.trim()?.ifEmpty { fallbackTitle } ?: fallbackTitle
-        val parsedAuthor = metaMatch?.groupValues?.getOrNull(2)?.trim()?.ifEmpty { "未知作者" } ?: "未知作者"
+        val parsedAuthor = metaMatch?.groupValues?.getOrNull(2)?.trim()?.ifEmpty { "Unknown author" } ?: "Unknown author"
         val synopsis = extractSynopsis(headText)
 
         return IndexedTxtBook(
