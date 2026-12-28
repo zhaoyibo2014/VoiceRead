@@ -25,6 +25,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core-book-engine"))
     api(project(":third-party-sherpa"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")

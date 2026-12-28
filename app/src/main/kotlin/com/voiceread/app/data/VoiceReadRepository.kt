@@ -6,6 +6,7 @@ import com.voiceread.book.ChapterIndexEntry
 import com.voiceread.book.EncodingDetector
 import com.voiceread.book.EpubChapterLoader
 import com.voiceread.book.TxtChapterIndexer
+import com.voiceread.book.tr
 import com.voiceread.cast.AutoCastMatcher
 import com.voiceread.cast.CastScanReport
 import com.voiceread.cast.CharacterProfile
@@ -40,7 +41,7 @@ class VoiceReadRepository(
         val dst = File(booksDir, "$bookId.$ext")
         context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(dst).use { output -> input.copyTo(output) }
-        } ?: error("无法读取所选电子书文件")
+        } ?: error(tr("无法读取所选电子书文件", "Can't read the selected book file"))
         importBookFromLocalFile(dst, displayName.substringBeforeLast('.'))
     }
 

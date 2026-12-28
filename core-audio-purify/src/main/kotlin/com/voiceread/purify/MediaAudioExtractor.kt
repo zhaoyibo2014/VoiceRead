@@ -3,6 +3,7 @@ package com.voiceread.purify
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import com.voiceread.book.tr
 import java.io.File
 import java.nio.ByteOrder
 
@@ -36,7 +37,7 @@ object MediaAudioExtractor {
                 }
             }
             if (audioTrackIndex < 0 || format == null) {
-                error("媒体文件中未找到音轨: ${file.name}")
+                error(tr("媒体文件中未找到音轨: ${file.name}", "No audio track found in ${file.name}"))
             }
             extractor.selectTrack(audioTrackIndex)
 
