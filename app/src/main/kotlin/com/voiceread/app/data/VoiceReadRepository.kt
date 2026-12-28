@@ -2,19 +2,22 @@ package com.voiceread.app.data
 
 import android.content.Context
 import android.net.Uri
+import androidx.room.withTransaction
 import com.voiceread.app.R
+import com.voiceread.app.service.ModelDownloadManager
+import com.voiceread.app.service.TtsPlaybackController
 import com.voiceread.book.ChapterIndexEntry
 import com.voiceread.book.EncodingDetector
 import com.voiceread.book.EpubChapterLoader
 import com.voiceread.book.TxtChapterIndexer
 import com.voiceread.cast.AutoCastMatcher
 import com.voiceread.cast.CastScanReport
-import com.voiceread.cast.CharacterProfile
 import com.voiceread.cast.FastCastScanner
 import com.voiceread.cast.ScriptLine
-import com.voiceread.cast.VoiceGender
-import com.voiceread.cast.VoiceSlotInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -25,13 +28,28 @@ import kotlin.math.abs
 
 class VoiceReadRepository(
     private val context: Context,
-    private val db: AppDatabase
+    private val db: AppDatabase,
+    private val models: ModelDownloadManager
 ) {
     val booksDir = File(context.filesDir, "books").apply { mkdirs() }
     val voicesDir = File(context.filesDir, "voices").apply { mkdirs() }
 
     val booksFlow = db.bookDao().observeAll().map { books -> books.map { it.localized() } }
     val voicesFlow = db.voiceProfileDao().observeAll()
+
+    // Both the picker and the reader must use the same engine-specific voice pool.
+    val castVoicesFlow = combine(
+        voicesFlow, models.activeTtsEngineId,
+        models.packs.map { packs -> packs.map { it.id to it.isDownloaded } }.distinctUntilChanged()
+    ) { voices, _, _ -> playableVoices(voices) }.flowOn(Dispatchers.IO)
+
+    private fun playableVoices(voices: List<VoiceProfileEntity>): List<VoiceProfileEntity> = when {
+        models.resolveEffectiveTtsEngineId() == ModelDownloadManager.PACK_TTS_17B_HQ ->
+            voices.filter { !it.isBuiltIn && it.sourceType != "BUILTIN" && File(it.cleanWavPath).isFile }
+        models.isBertCustomVitsReady() -> TtsPlaybackController.builtInBertVoices(context)
+        models.isCustomVitsReady() -> TtsPlaybackController.builtInBertVoices(context).take(1)
+        else -> emptyList()
+    }
 
     fun observeBook(bookId: String) = db.bookDao().observeById(bookId).map { it?.localized() }
     fun observeCharacters(bookId: String) = db.bookDao().observeCharacters(bookId)
@@ -101,24 +119,8 @@ class VoiceReadRepository(
             db.bookDao().upsertBook(bookEntity)
             db.bookDao().insertChapters(chapterEntities)
 
-            val allVoices = buildCastCandidateVoices()
-            val autoMap = AutoCastMatcher.autoAssignVoices(scanReport.characters, bookEntity.castTopX, allVoices)
-            val charEntities = scanReport.characters.map { cp ->
-                BookCharacterEntity(
-                    bookId = bookId,
-                    characterId = cp.id,
-                    rankOrder = cp.rankOrder,
-                    canonicalName = cp.canonicalName,
-                    roleSummary = cp.roleSummary,
-                    gender = cp.gender.name,
-                    dialogueCount = cp.dialogueCount,
-                    chaptersAppeared = cp.chaptersAppeared,
-                    sampleLine = cp.sampleLine,
-                    assignedVoiceId = autoMap[cp.id].orEmpty(),
-                    colorHex = cp.colorHex
-                )
-            }
-            db.bookDao().insertCharacters(charEntities)
+            // Derive defaults when opening the book, even if no engine was installed at import.
+            db.bookDao().insertCharacters(scanReport.characters.map { it.toEntity(bookId) })
             bookEntity
         }
 
@@ -144,6 +146,7 @@ class VoiceReadRepository(
 
         val chars = db.bookDao().getCharacters(book.id).map { it.localized().toDomain() }
         val baseScript = FastCastScanner.parseChapterScript(paragraphs, chars, book.castTopX)
+        if (book.castTopX == 1) return@withContext baseScript
         val overrides = db.bookDao().getLineOverrides(book.id, chapterIndex).associateBy { it.lineOrder }
         val charById = chars.associateBy { it.id }
         baseScript.map { line ->
@@ -158,35 +161,40 @@ class VoiceReadRepository(
         }
     }
 
-    suspend fun autoAssignCastVoices(bookId: String, topX: Int) = withContext(Dispatchers.IO) {
-        val chars = db.bookDao().getCharacters(bookId).map { it.toDomain() }
-        val voices = buildCastCandidateVoices()
-        val autoMap = AutoCastMatcher.autoAssignVoices(chars, topX, voices)
-        for ((charId, voiceId) in autoMap) {
-            db.bookDao().assignVoice(bookId, charId, voiceId)
+    suspend fun rescanCharacters(book: BookEntity): Int = withContext(Dispatchers.IO) {
+        val file = File(book.filePath)
+        check(file.isFile) { context.getString(R.string.book_unreadable) }
+        val chapters = db.bookDao().getChapters(book.id)
+        val report = if (book.format == "EPUB") {
+            FastCastScanner.scanChapters(chapters.size) { i ->
+                EpubChapterLoader.readChapterParagraphs(file, chapters[i].zipEntryPath).joinToString("\n")
+            }
+        } else {
+            val index = chapters.map { ChapterIndexEntry(it.chapterIndex, it.title, it.byteStart, it.byteEnd) }
+            FastCastScanner.scanTxtBook(file, index, Charset.forName(book.encodingName))
+        }
+        val count = report.characters.count { it.rankOrder in 1..FastCastScanner.MAX_TOP_NAMED }
+        if (count > 0) db.withTransaction {
+            val previous = db.bookDao().getCharacters(book.id)
+            if (db.bookDao().getById(book.id) != null) {
+                db.bookDao().insertCharacters(mergeRescan(book.id, previous, report.characters))
+            }
+        }
+        count
+    }
+
+    suspend fun autoAssignCastVoices(bookId: String) = withContext(Dispatchers.IO) {
+        val voices = playableVoices(db.voiceProfileDao().getAll()).map { it.toSlotInfo() }
+        db.withTransaction {
+            val book = db.bookDao().getById(bookId) ?: return@withTransaction
+            val chars = db.bookDao().getCharacters(bookId).map { it.toDomain() }
+            val autoMap = AutoCastMatcher.autoAssignVoices(chars, book.castTopX, voices)
+            for ((charId, voiceId) in autoMap) db.bookDao().assignVoice(bookId, charId, voiceId)
         }
     }
 
-    /**
-     * 剧本拆声候选声线池：始终包含预置双女声离线精调原声（清润女声 sid=0 / 温婉女声 sid=1）
-     * 以及用户本地录制与本地导入的全部自定义声线。
-     */
-    private suspend fun buildCastCandidateVoices(): List<VoiceSlotInfo> {
-        val builtIns = com.voiceread.app.service.TtsPlaybackController.builtInBertVoices(context).map { it.toSlotInfo() }
-        val builtInIds = builtIns.map { it.voiceId }.toSet()
-        val userVoices = db.voiceProfileDao().getAll()
-            .filter { it.id !in builtInIds }
-            .map { it.toSlotInfo() }
-        return builtIns + userVoices
-    }
-
-    suspend fun updateBookTopX(bookId: String, topX: Int) = withContext(Dispatchers.IO) {
-        db.bookDao().updateCastTopX(bookId, topX.coerceIn(1, 30))
-        autoAssignCastVoices(bookId, topX.coerceIn(1, 30))
-    }
-
-    suspend fun updateCastMode(bookId: String, mode: String) = withContext(Dispatchers.IO) {
-        db.bookDao().updateCastMode(bookId, mode)
+    suspend fun updateBookTopX(bookId: String, topX: Int) {
+        db.bookDao().updateCastTopX(bookId, topX.coerceIn(1, FastCastScanner.MAX_TOP_NAMED))
     }
 
     suspend fun assignVoiceToCharacter(bookId: String, characterId: String, voiceId: String) = withContext(Dispatchers.IO) {
@@ -234,23 +242,4 @@ class VoiceReadRepository(
         db.bookDao().deleteBook(book.id)
         File(book.filePath).delete()
     }
-
-    private fun VoiceProfileEntity.toSlotInfo(): VoiceSlotInfo = VoiceSlotInfo(
-        voiceId = id,
-        customName = customName,
-        gender = runCatching { VoiceGender.valueOf(gender) }.getOrDefault(VoiceGender.NEUTRAL),
-        isNarratorPreferred = isNarratorPreferred
-    )
-
-    private fun BookCharacterEntity.toDomain(): CharacterProfile = CharacterProfile(
-        id = characterId,
-        rankOrder = rankOrder,
-        canonicalName = canonicalName,
-        roleSummary = roleSummary,
-        gender = runCatching { VoiceGender.valueOf(gender) }.getOrDefault(VoiceGender.NEUTRAL),
-        dialogueCount = dialogueCount,
-        chaptersAppeared = chaptersAppeared,
-        sampleLine = sampleLine,
-        colorHex = colorHex
-    )
 }

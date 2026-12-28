@@ -69,11 +69,9 @@ Heavy inference never bloats the main reading process:
 flowchart TD
     UI[":main Process (~85 MB)<br/>Jetpack Compose Bookshelf · Studio · Reader<br/>Room DB · AudioTrack · ChapterAudioCache"]
     PURIFY[":purify Process (Ephemeral)<br/>MediaExtractor · GTCRN Denoise · Silero VAD<br/>Optional SenseVoice ASR → killProcess() = 0 MB"]
-    DIRECTOR[":director Process (Ephemeral)<br/>Optional Qwen3-0.6B AI Cast Director<br/>Disambiguates complex multi-party dialogue → 0 MB"]
     TTS[":tts Process (mediaPlayback FGS)<br/>Mutually Exclusive Fast Clone OR Qwen3-TTS<br/>Perf-core pinned · Auto-kills after 60s idle → 0 MB"]
 
     UI -- "Voice capture / import" --> PURIFY
-    UI -- "Optional cast refine" --> DIRECTOR
     UI -- "AIDL streaming PCM (24 kHz)" --> TTS
     UI -- "Cache HIT (< 3 ms, 0% TTS CPU)" --> CACHE[(files/audio_cache/<br/>600 MB LRU WAV)]
 ```
@@ -81,7 +79,9 @@ flowchart TD
 - **3-Section Voice Library & Instant Switching**:
   - **Voice Studio** clearly separates **Built-in Fine-Tuned Offline Voices (SID 0 / SID 1, 0 ms switch)**, **Locally Recorded Voices (Internal / Mic)**, and **Locally Imported Voices**.
   - **Reader Quick Voice Switcher**: Switch live between *Per-Character Cast Mode*, *Built-in Voice 0*, and *Built-in Voice 1* directly inside the Reader tune sheet.
-  - **Auto-Cast Integration**: Book import & one-tap auto-assign automatically include built-in offline voices alongside user voices while avoiding narrator/lead-role collisions.
+  - **Casting** uses the selected engine. The dual-voice BERT pack shares two built-in voices across the cast. Qwen uses available recordings and imports. With just one voice, every role sounds the same.
+  - For existing books, open **Cast → Scan again** to update the rankings while keeping voice choices and line corrections for recognized characters. **Auto-assign** replaces active voice choices. **Apply and start listening** switches back to per-character playback.
+  - Chinese and English dialogue detection uses local rules. The optional AI director model is not connected to speaker detection.
   - See [End-to-End True-BERT Multi-Speaker VoiceForge Guide](docs/VOICEFORGE_BERT_VITS_GUIDE.md) for the complete distillation, training, C0 520-sentence 100% G2P alignment, and Android deployment pipeline.
 
 ### 4. Voice Studio & Multi-Cast Drama Reader
@@ -123,7 +123,7 @@ voiceread-android/
 ├── app/                     # Jetpack Compose UI, Room DB, ModelDownloadManager,
 │                            # ChapterAudioCacheManager, TtsPlaybackController, Recorder Services
 ├── core-book-engine/        # Local EPUB & TXT parser + SentenceSplitter
-├── core-cast-analyzer/      # Zero-model FastCastScanner + optional local Qwen3-0.6B Director
+├── core-cast-analyzer/      # Rule-based Chinese and English speaker detection and voice assignment
 ├── core-audio-purify/       # Ephemeral :purify process (MediaExtractor, GTCRN, Silero VAD, SenseVoice)
 ├── core-tts-native/         # :tts daemon (FastCloneTtsEngine + QwenTtsBridge JNI + CMake/NDK)
 ├── third-party-sherpa/      # Gradle wrapper module for sherpa-onnx Android AAR

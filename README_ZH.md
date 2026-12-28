@@ -62,18 +62,16 @@
 - **命中缓存毫秒秒播**：再次回听或跳转已缓存句子时，**< 3 ms** 直读播放，**0% TTS 推理 CPU、0 推理内存占用**，真正零发热省电畅听。
 - **阅读器一键「缓存本章」**：播控栏内置「缓存本章」胶囊按钮，支持后台预合成整章音频、实时显示进度、随时停止且已合成句子完整保留；即使是 **1.7B 旗舰剧场模型**，提前缓存本章也能像传统读书 App 一样零卡顿畅听。
 
-### 3. 四进程零残留内存守护架构
+### 3. 多进程内存管理
 所有重型 AI 推理与主阅读器严格进程隔离，用完即物理销毁，绝不常驻吃后台内存：
 
 ```mermaid
 flowchart TD
     UI[":main 主阅读器进程 (~85 MB)<br/>Jetpack Compose 书架 · 声线工坊 · 双态阅读器<br/>Room 数据库 · AudioTrack · 章节 WAV 缓存"]
     PURIFY[":purify 声线净化进程（用完即毁）<br/>MediaExtractor · GTCRN 降噪 · Silero VAD<br/>可选 SenseVoice 字幕识别 → killProcess() = 0 MB"]
-    DIRECTOR[":director AI 导演进程（用完即毁）<br/>可选 Qwen3-0.6B 复杂群戏角色消歧 → 0 MB"]
     TTS[":tts 离线朗读进程（mediaPlayback 前台服务）<br/>极速克隆 / Qwen3-TTS 互斥常驻<br/>大中性能核亲和绑定 · 暂停 60s 自动销毁 → 0 MB"]
 
     UI -- "声线采集 / 导入净化" --> PURIFY
-    UI -- "可选群戏精修" --> DIRECTOR
     UI -- "AIDL 流式 24kHz PCM" --> TTS
     UI -- "缓存命中 (< 3 ms, 0% TTS 耗电)" --> CACHE[(files/audio_cache/<br/>600 MB LRU 音频缓存)]
 ```
@@ -81,7 +79,9 @@ flowchart TD
 - **三分区声线管理与阅读器实时切声**：
   - **声线工坊**清晰区分 **预置离线精调原声（SID 0 / SID 1 · 0ms 瞬切）**、**本地录制声线（内录/麦克风）**、**本地上传/导入声线**；
   - **阅读器一键切声**：调音抽屉支持实时切换「按角色分声 / 预置原声 0 / 预置原声 1」，播放中热切换即刻生效；
-  - **剧本自动拆声纳入预置原声**：导书拆剧本与「智能配声」自动将预置双女声纳入候选池，并自动错开旁白与主角声线；
+  - **角色配音**跟随当前引擎。双声线 BERT 包由各角色共用两条内置声线，Qwen 使用可用的录音或导入声线。只有一条声线时，所有角色的声音都相同。
+  - 已导入的书可在「角色配音台」点「重新识别」，更新角色排名并保留同名角色的声线和逐句修正。「智能配声」会重新分配当前角色的声线。应用并开始听书时会切回按角色分声。
+  - 中英文小说的对白归属使用本地规则。可选的 AI 导演模型尚未接入角色识别。
   - 完整蒸馏、训练、C0 520 句 100% 前端对齐与端侧落地教程见：[端侧离线真 BERT + 多角色音色全流程落地指南](docs/VOICEFORGE_BERT_VITS_GUIDE.md)。
 
 ### 4. 声线工坊与暖色纸感双态阅读器
@@ -121,7 +121,7 @@ flowchart TD
 voiceread-android/
 ├── app/                     # Jetpack Compose UI、Room 数据库、模型中心、章节 WAV 缓存、播放总控与录制服务
 ├── core-book-engine/        # 本地 EPUB / TXT 书籍解析与智能断句（SentenceSplitter）
-├── core-cast-analyzer/      # 零模型角色扫描（FastCastScanner）+ 可选本地 Qwen3-0.6B AI 导演
+├── core-cast-analyzer/      # 本地中英文小说角色识别、对白归属和声线分配
 ├── core-audio-purify/       # 独立 :purify 进程（MediaExtractor、GTCRN、Silero VAD、SenseVoice）
 ├── core-tts-native/         # 独立 :tts 进程（FastCloneTtsEngine + QwenTtsBridge JNI + CMake/NDK）
 ├── third-party-sherpa/      # sherpa-onnx Android AAR 封装模块

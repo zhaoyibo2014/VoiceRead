@@ -38,6 +38,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -66,25 +67,18 @@ import com.voiceread.app.ui.theme.LocalVoiceReadColors
 import com.voiceread.cast.FastCastScanner
 import kotlin.math.roundToInt
 
-/**
- * 参考行业顶流（剪映多角色配音 / 喜马拉雅演播台 / ElevenLabs）的极简「角色 ↔ 音色」配对工作台：
- *  - 顶部双拆解引擎切换（⚡极速零模型 / 🎬本地 AI 导演按需下载）
- *  - Top-X (1..30) 丝滑滑杆：3 = 旁白 + 台词最多主角 + 第二多主角 + 其他男/女兜底
- *  - 左角色（实名 + 剧情简介 + 点击改性别 + 展开看台词）↔ 右自定义声线胶囊（▶ 试听）
- *  - 点击右侧胶囊弹起「同性别置顶」底部声线抽屉 + 现场新录闭环
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CastMappingScreen(
     book: BookEntity,
     characters: List<BookCharacterEntity>,
     voices: List<VoiceProfileEntity>,
-    isDirectorModelReady: Boolean,
+    usesRecordings: Boolean,
+    scanning: Boolean,
     playingPreviewPath: String?,
     onBack: () -> Unit,
     onTopXChanged: (Int) -> Unit,
-    onModeChanged: (String) -> Unit,
-    onOpenModelHubForDirector: () -> Unit,
+    onRescan: () -> Unit,
     onAutoAssignClick: () -> Unit,
     onAssignVoice: (characterId: String, voiceId: String) -> Unit,
     onToggleCharacterGender: (characterId: String, currentGender: String) -> Unit,
@@ -161,7 +155,6 @@ fun CastMappingScreen(
                 }
             }
 
-            // 角色拆解双模式切换胶囊（0 模型保底 vs 本地 AI 导演按需拉取）
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -170,36 +163,25 @@ fun CastMappingScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = stringResource(R.string.detect_characters),
-                            color = colors.textSecondary,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val fastSelected = book.castAnalysisMode == "FAST_ZERO_MODEL"
-                            ModeTogglePill(
-                                title = stringResource(R.string.cast_fast),
-                                subtitle = stringResource(R.string.cast_fast_details),
-                                selected = fastSelected,
-                                modifier = Modifier.weight(1f),
-                                onClick = { onModeChanged("FAST_ZERO_MODEL") }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(R.string.cast_fast),
+                                color = colors.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
                             )
-                            ModeTogglePill(
-                                title = stringResource(R.string.cast_director),
-                                subtitle = if (isDirectorModelReady) stringResource(R.string.director_ready) else stringResource(R.string.director_size),
-                                selected = !fastSelected,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    if (isDirectorModelReady) {
-                                        onModeChanged("LOCAL_AI_DIRECTOR")
-                                    } else {
-                                        onOpenModelHubForDirector()
-                                    }
-                                }
-                            )
+                            TextButton(onClick = onRescan, enabled = !scanning) {
+                                Text(stringResource(if (scanning) R.string.rescanning else R.string.rescan_cast), color = colors.accent)
+                            }
                         }
+                        val hint = when {
+                            voices.isEmpty() -> if (usesRecordings) R.string.record_first else R.string.setup_engine
+                            voices.size == 1 -> R.string.one_voice_only
+                            usesRecordings -> R.string.cast_recordings
+                            else -> R.string.cast_dual
+                        }
+                        Text(stringResource(hint), color = colors.textSecondary, fontSize = 12.sp)
                     }
                 }
             }
@@ -359,6 +341,7 @@ fun CastMappingScreen(
         ) {
             VoicePickerBottomSheetContent(
                 targetCharacter = targetChar,
+                usesRecordings = usesRecordings,
                 voices = voices,
                 playingPreviewPath = playingPreviewPath,
                 onSelectVoice = { voiceId ->
@@ -371,38 +354,6 @@ fun CastMappingScreen(
                     pickingForChar = null
                     onGoRecordNewVoice(cid)
                 }
-            )
-        }
-    }
-}
-
-@Composable
-private fun ModeTogglePill(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val colors = LocalVoiceReadColors.current
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) colors.accentSoft else colors.surfaceElevated,
-        border = if (selected) BorderStroke(1.2.dp, colors.accent) else null,
-        modifier = modifier.clickable(onClick = onClick)
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(
-                text = title,
-                color = if (selected) colors.accent else colors.textPrimary,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                color = colors.textSecondary,
-                fontSize = 11.sp
             )
         }
     }
@@ -528,7 +479,7 @@ private fun CharacterVoiceRowCard(
                     }
                 }
 
-                if (assignedVoice != null) {
+                if (assignedVoice != null && assignedVoice.cleanWavPath.isNotBlank()) {
                     val isPlaying = playingPreviewPath == assignedVoice.cleanWavPath
                     IconButton(onClick = onPlayAssignedVoice, modifier = Modifier.size(32.dp)) {
                         Icon(
@@ -572,6 +523,7 @@ private fun CharacterVoiceRowCard(
 @Composable
 private fun VoicePickerBottomSheetContent(
     targetCharacter: BookCharacterEntity,
+    usesRecordings: Boolean,
     voices: List<VoiceProfileEntity>,
     playingPreviewPath: String?,
     onSelectVoice: (String) -> Unit,
@@ -582,19 +534,10 @@ private fun VoicePickerBottomSheetContent(
     var filter by remember { mutableStateOf("RECOMMEND") } // RECOMMEND | ALL | FEMALE | MALE
 
     val displayedVoices = remember(voices, filter, targetCharacter.gender) {
-        val base = when (filter) {
-            "FEMALE" -> voices.filter { it.gender == "FEMALE" }
-            "MALE" -> voices.filter { it.gender == "MALE" }
-            "BUILTIN" -> voices.filter { it.isBuiltIn || it.sourceType == "BUILTIN" }
+        when (filter) {
+            "FEMALE", "MALE" -> voices.filter { it.gender == filter }
+            "RECOMMEND" -> voices.sortedByDescending { it.gender == targetCharacter.gender }
             else -> voices
-        }
-        if (filter == "RECOMMEND") {
-            base.sortedWith(
-                compareByDescending<VoiceProfileEntity> { it.gender == targetCharacter.gender }
-                    .thenByDescending { it.isBuiltIn || it.sourceType == "BUILTIN" }
-            )
-        } else {
-            base.sortedByDescending { it.isBuiltIn || it.sourceType == "BUILTIN" }
         }
     }
 
@@ -617,10 +560,9 @@ private fun VoicePickerBottomSheetContent(
         )
         Spacer(Modifier.height(12.dp))
 
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (usesRecordings) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
                 "RECOMMEND" to stringResource(R.string.suggested),
-                "BUILTIN" to stringResource(R.string.built_in),
                 "ALL" to stringResource(R.string.all_voices),
                 "FEMALE" to stringResource(R.string.female_voice),
                 "MALE" to stringResource(R.string.male_voice)
@@ -645,7 +587,7 @@ private fun VoicePickerBottomSheetContent(
 
         if (displayedVoices.isEmpty()) {
             Text(
-                text = stringResource(R.string.no_matching_voices),
+                text = stringResource(if (usesRecordings) R.string.no_matching_voices else R.string.setup_engine),
                 color = colors.textSecondary,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(vertical = 18.dp)
@@ -743,22 +685,24 @@ private fun VoicePickerBottomSheetContent(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = colors.accentSoft,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onGoRecordNewVoice)
-        ) {
-            Row(
-                modifier = Modifier.padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+        if (usesRecordings) {
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.accentSoft,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onGoRecordNewVoice)
             ) {
-                Icon(Icons.Rounded.Add, null, tint = colors.accent, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.record_and_assign), color = colors.accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Add, null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.record_and_assign), color = colors.accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }

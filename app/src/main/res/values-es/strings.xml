@@ -55,15 +55,12 @@
     <string name="builtin_gentle">Voz femenina suave · integrada</string>
     <string name="cast_per_character">Por personaje</string>
     <string name="voice_mode">Modo de voz: %1$s</string>
-    <string name="director_download">Puedes descargar el modelo de dirección con IA abajo.</string>
     <string name="pending_assignment">Al guardarla, esta voz se asignará a «%1$s».</string>
     <string name="cancel_assignment">Cancelar asignación automática</string>
     <string name="chapter">Capítulo %1$d</string>
     <string name="speaker_updated">Se cambió el hablante de esta frase.</string>
-    <string name="fast_cast_enabled">Se activó el análisis rápido por reglas.</string>
-    <string name="director_enabled">Dirección con IA activada para escenas grupales</string>
     <string name="record_first">Primero graba una voz en la pestaña Voces.</string>
-    <string name="cast_assigned">Voces asignadas, incluidas las integradas. Papeles: %1$d</string>
+    <string name="cast_assigned">Se han asignado las voces del motor actual.</string>
     <string name="character">Personaje</string>
 
     <string name="book_unreadable">No se puede leer el libro seleccionado.</string>
@@ -113,8 +110,8 @@
     <string name="pack_cleanup_details">GTCRN reduce el ruido y la reverberación. Silero VAD selecciona la voz más clara. Al terminar se libera la memoria.</string>
     <string name="pack_transcription">Transcripción automática precisa (opcional)</string>
     <string name="pack_transcription_details">SenseVoice INT8 transcribe en varios idiomas sin conexión para mejorar la clonación de voz.</string>
-    <string name="pack_director">Dirección con IA (opcional)</string>
-    <string name="pack_director_details">Qwen3-0.6B-Instruct (Q4_K_M) · identifica a los hablantes en escenas de tres o más personas.</string>
+    <string name="pack_director">Director local con IA</string>
+    <string name="pack_director_details">Qwen3-0.6B · Aunque descargues este modelo, se seguirán usando reglas locales para identificar a los personajes.</string>
 
     <string name="playback_title">Reproducción de VoiceRead</string>
     <string name="playback_offline_engine">Motor sin conexión</string>
@@ -200,13 +197,15 @@
         <item quantity="other">«%1$s» · %2$d personajes identificados</item>
     </plurals>
     <string name="auto_assign">Asignar</string>
-    <string name="detect_characters">Detección de personajes</string>
-    <string name="cast_fast">⚡ Reglas (por defecto)</string>
-    <string name="cast_fast_details">0 MB · al instante</string>
-    <string name="cast_director">🎬 Dirección con IA</string>
-    <string name="director_ready">Listo para grupos</string>
-    <string name="director_size">Descarga de ~400 MB</string>
-    <string name="cast_count">Personajes con voz propia</string>
+    <string name="cast_fast">Detección por reglas</string>
+    <string name="rescan_cast">Volver a analizar</string>
+    <string name="rescanning">Analizando…</string>
+    <string name="rescan_result">Personajes detectados: %1$d</string>
+    <string name="rescan_failed">No se pudo analizar el libro. Se han conservado las asignaciones.</string>
+    <string name="one_voice_only">Solo hay una voz disponible. Todos los personajes sonarán igual.</string>
+    <string name="cast_recordings">Este motor usa las voces que has grabado o importado.</string>
+    <string name="cast_dual">Los personajes comparten dos voces integradas. Cambia a Qwen para usar grabaciones.</string>
+    <string name="cast_count">Papeles para asignar</string>
     <string name="narrator_only">Una sola voz narra todo el libro.</string>
     <plurals name="cast_layout">
         <item quantity="one">Narrador + %1$d personaje. El resto comparte voces por género.</item>
@@ -253,7 +252,7 @@
     <string name="process_cleanup">Limpieza (:purify)</string>
     <string name="cleanup_stopped">0 MB (inactivo)</string>
     <string name="process_director">Dirección (:director)</string>
-    <string name="director_stopped">0 MB (inactivo)</string>
+    <string name="director_stopped">Sin conectar</string>
     <string name="process_tts">Voz (:tts)</string>
     <string name="engine_running">Activo (se detiene tras 60 s en pausa)</string>
     <string name="engine_unloaded">0 MB (inactivo)</string>

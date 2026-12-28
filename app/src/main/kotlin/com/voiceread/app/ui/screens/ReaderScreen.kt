@@ -103,6 +103,7 @@ fun ReaderScreen(
     themeMode: ReaderThemeMode,
     chapterCachedCount: Int,
     activeTtsEngineId: String,
+    hasDualVoices: Boolean,
     downloadedEngines: List<Pair<String, String>>,
     onBack: () -> Unit,
     onSelectChapter: (Int) -> Unit,
@@ -324,7 +325,7 @@ fun ReaderScreen(
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                             )
                                         }
-                                        Surface(
+                                        if (book.castTopX > 1) Surface(
                                             shape = RoundedCornerShape(16.dp),
                                             color = colors.surfaceElevated,
                                             modifier = Modifier.clickable {
@@ -618,7 +619,7 @@ fun ReaderScreen(
                         }
                     }
                 }
-                if (activeTtsEngineId == ModelDownloadManager.PACK_TTS_CUSTOM_VITS) {
+                if (hasDualVoices) {
                     Text(stringResource(R.string.builtin_voices_hint), color = colors.textSecondary, fontSize = 12.sp)
                     val voiceModes = listOf(
                         -1 to stringResource(R.string.per_character),

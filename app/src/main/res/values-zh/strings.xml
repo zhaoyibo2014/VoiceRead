@@ -53,15 +53,12 @@
     <string name="builtin_gentle">温婉女声 · 离线原声</string>
     <string name="cast_per_character">按剧本角色分配</string>
     <string name="voice_mode">已切换音色模式：%1$s</string>
-    <string name="director_download">可在下方按需下载「本地 AI 剧本导演」模型包</string>
     <string name="pending_assignment">录完保存后将自动绑定给角色「%1$s」</string>
     <string name="cancel_assignment">取消自动绑定</string>
     <string name="chapter">第 %1$d 章</string>
     <string name="speaker_updated">已更新该句台词说话人</string>
-    <string name="fast_cast_enabled">已切换为「极速零模型」角色拆解引擎</string>
-    <string name="director_enabled">已启用「本地 AI 剧本导演」群戏精修模式</string>
     <string name="record_first">本地声线库为空，请先去「声线」页录一条声线</string>
-    <string name="cast_assigned">已包含预置精调原声并自动分配 Top-%1$d 角色声线</string>
+    <string name="cast_assigned">已用当前引擎的声线完成配音分配。</string>
     <string name="character">角色</string>
 
     <string name="book_unreadable">无法读取所选电子书文件</string>
@@ -111,8 +108,8 @@
     <string name="pack_cleanup_details">GTCRN 降噪去混响 + Silero VAD 优选黄金干声 · 用完即销进程 0 残留</string>
     <string name="pack_transcription">高保真自动字幕识别 (可选)</string>
     <string name="pack_transcription_details">SenseVoice INT8 多语离线转写 · 进一步拉满 ICL 克隆语气神韵</string>
-    <string name="pack_director">本地 AI 剧本导演 (可选 · 复杂群戏精修)</string>
-    <string name="pack_director_details">Qwen3-0.6B-Instruct (Q4_K_M) · 保底已有零模型引擎，此包专为 3 人以上群戏消歧</string>
+    <string name="pack_director">本地 AI 导演</string>
+    <string name="pack_director_details">Qwen3-0.6B · 尚未接入角色识别，下载后仍使用本地规则。</string>
 
     <string name="playback_title">声阅听书</string>
     <string name="playback_offline_engine">离线专属引擎</string>
@@ -194,13 +191,15 @@
         <item quantity="other">《%1$s》 · 已识别 %2$d 位实名主要人物</item>
     </plurals>
     <string name="auto_assign">智能配声</string>
-    <string name="detect_characters">本地角色拆解引擎</string>
-    <string name="cast_fast">⚡ 极速零模型 (保底)</string>
-    <string name="cast_fast_details">0 MB · 秒扫全书</string>
-    <string name="cast_director">🎬 本地 AI 导演</string>
-    <string name="director_ready">已就绪 · 群戏精修</string>
-    <string name="director_size">按需拉取 ~400MB</string>
-    <string name="cast_count">独立配音角色数 (Top-X)</string>
+    <string name="cast_fast">本地规则识别角色</string>
+    <string name="rescan_cast">重新识别</string>
+    <string name="rescanning">识别中…</string>
+    <string name="rescan_result">识别到 %1$d 个角色</string>
+    <string name="rescan_failed">重新识别失败，已保留原有角色和配音。</string>
+    <string name="one_voice_only">当前只有一条可用声线，所有角色会用同一个声音。</string>
+    <string name="cast_recordings">当前引擎使用你录制或导入的声线。</string>
+    <string name="cast_dual">角色共用两条内置声线。要使用录音，请切换到 Qwen 引擎。</string>
+    <string name="cast_count">单独配音的角色数</string>
     <string name="narrator_only">单人听书：全书统一由「旁白」朗读</string>
     <plurals name="cast_layout">
         <item quantity="other">旁白 + 台词前 %1$d 位实名主角 + 其他男/女自动兜底</item>
@@ -243,7 +242,7 @@
     <string name="process_cleanup">声线净化子进程 (:purify)</string>
     <string name="cleanup_stopped">0 MB (刻录完已物理销毁)</string>
     <string name="process_director">AI 导演子进程 (:director)</string>
-    <string name="director_stopped">0 MB (分析完即销毁)</string>
+    <string name="director_stopped">尚未接入</string>
     <string name="process_tts">离线朗读进程 (:tts)</string>
     <string name="engine_running">运行中 (暂停60s自动销毁)</string>
     <string name="engine_unloaded">0 MB (已休眠卸载)</string>

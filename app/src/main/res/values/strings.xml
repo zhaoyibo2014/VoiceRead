@@ -54,15 +54,12 @@
     <string name="builtin_gentle">Gentle female voice · built-in</string>
     <string name="cast_per_character">Per-character casting</string>
     <string name="voice_mode">Voice mode: %1$s</string>
-    <string name="director_download">You can download the “Local AI director” pack below</string>
     <string name="pending_assignment">After you save, this voice will be assigned to “%1$s”</string>
     <string name="cancel_assignment">Cancel auto-assign</string>
     <string name="chapter">Chapter %1$d</string>
     <string name="speaker_updated">Speaker updated for this line</string>
-    <string name="fast_cast_enabled">Switched to the fast rule-based cast engine</string>
-    <string name="director_enabled">Local AI director enabled for group scenes</string>
     <string name="record_first">No voices yet. Record one on the Voices tab first.</string>
-    <string name="cast_assigned">Auto-assigned voices, including built-in voices. Roles: %1$d</string>
+    <string name="cast_assigned">Voices assigned for this engine.</string>
     <string name="character">Character</string>
 
     <string name="book_unreadable">Can\'t read the selected book file</string>
@@ -112,8 +109,8 @@
     <string name="pack_cleanup_details">GTCRN denoise and dereverb + Silero VAD picks the cleanest speech · process is destroyed after use</string>
     <string name="pack_transcription">High-accuracy automatic transcription (optional)</string>
     <string name="pack_transcription_details">SenseVoice INT8 multilingual offline transcription · improves ICL cloning further</string>
-    <string name="pack_director">Local AI director (optional · refines complex group scenes)</string>
-    <string name="pack_director_details">Qwen3-0.6B-Instruct (Q4_K_M) · helps identify speakers in scenes with three or more characters.</string>
+    <string name="pack_director">Local AI director</string>
+    <string name="pack_director_details">Qwen3-0.6B · Speaker detection still uses local rules even if you download this model.</string>
 
     <string name="playback_title">VoiceRead playback</string>
     <string name="playback_offline_engine">Offline engine</string>
@@ -197,13 +194,15 @@
         <item quantity="other">“%1$s” · %2$d named characters found</item>
     </plurals>
     <string name="auto_assign">Auto-assign</string>
-    <string name="detect_characters">Character detection</string>
-    <string name="cast_fast">⚡ Fast rule-based (default)</string>
-    <string name="cast_fast_details">0 MB · instant</string>
-    <string name="cast_director">🎬 Local AI director</string>
-    <string name="director_ready">Ready · group scenes</string>
-    <string name="director_size">~400 MB download</string>
-    <string name="cast_count">Characters with distinct voices</string>
+    <string name="cast_fast">Rule-based speaker detection</string>
+    <string name="rescan_cast">Scan again</string>
+    <string name="rescanning">Scanning…</string>
+    <string name="rescan_result">Characters detected: %1$d</string>
+    <string name="rescan_failed">Could not scan the book. Existing assignments are unchanged.</string>
+    <string name="one_voice_only">Only one voice is available. All roles will sound the same.</string>
+    <string name="cast_recordings">This engine uses your recorded and imported voices.</string>
+    <string name="cast_dual">Roles share two built-in voices. Switch to Qwen to use recordings.</string>
+    <string name="cast_count">Roles to assign</string>
     <string name="narrator_only">Single voice: the narrator reads everything</string>
     <plurals name="cast_layout">
         <item quantity="one">Narrator + %1$d named character + shared male/female voices for the rest</item>
@@ -248,7 +247,7 @@
     <string name="process_cleanup">Voice cleanup (:purify)</string>
     <string name="cleanup_stopped">0 MB (stopped after use)</string>
     <string name="process_director">AI director (:director)</string>
-    <string name="director_stopped">0 MB (stopped after use)</string>
+    <string name="director_stopped">Not connected</string>
     <string name="process_tts">Speech engine (:tts)</string>
     <string name="engine_running">Running (stops 60 s after pause)</string>
     <string name="engine_unloaded">0 MB (unloaded)</string>

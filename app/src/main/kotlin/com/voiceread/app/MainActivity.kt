@@ -97,6 +97,7 @@ import com.voiceread.app.data.BookChapterEntity
 import com.voiceread.app.data.BookCharacterEntity
 import com.voiceread.app.data.BookEntity
 import com.voiceread.app.data.VoiceProfileEntity
+import com.voiceread.app.data.withPlayableVoices
 import com.voiceread.app.service.FloatingRecorderService
 import com.voiceread.app.service.ModelDownloadManager
 import com.voiceread.app.service.TtsPlaybackController
@@ -115,6 +116,8 @@ import com.voiceread.purify.PurifySubprocessService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -129,7 +132,7 @@ private enum class MainTab(@StringRes val labelRes: Int, val icon: ImageVector) 
 
 private sealed interface SubRoute {
     data object None : SubRoute
-    data class Reader(val bookId: String) : SubRoute
+    data class Reader(val bookId: String, val playCast: Boolean = false) : SubRoute
     data class CastMapping(val bookId: String, val returnToReader: Boolean) : SubRoute
 }
 
@@ -622,6 +625,7 @@ class MainActivity : ComponentActivity() {
 
         val books by appInstance.repository.booksFlow.collectAsState(initial = emptyList())
         val voices by appInstance.repository.voicesFlow.collectAsState(initial = emptyList())
+        val castVoices by appInstance.repository.castVoicesFlow.collectAsState(initial = null)
         val recorderState by VoiceRecorderService.state.collectAsState()
         val isFloatingBallActive by FloatingRecorderService.isOverlayRunning.collectAsState()
         val playbackState by appInstance.playbackController.state.collectAsState()
@@ -825,10 +829,11 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    is SubRoute.Reader -> {
+                    is SubRoute.Reader -> castVoices?.let { playable ->
                         ReaderRouteHost(
                             bookId = route.bookId,
-                            voices = voices,
+                            playCast = route.playCast,
+                            voices = playable,
                             playbackState = playbackState,
                             modelPacks = modelPacks,
                             activeTtsEngineId = activeTtsEngineId,
@@ -865,24 +870,17 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    is SubRoute.CastMapping -> {
+                    is SubRoute.CastMapping -> castVoices?.let { playable ->
                         CastMappingRouteHost(
                             bookId = route.bookId,
-                            returnToReader = route.returnToReader,
-                            voices = voices,
+                            voices = playable,
+                            usesRecordings = activeTtsEngineId == ModelDownloadManager.PACK_TTS_17B_HQ,
                             playingPreviewPath = playingPreviewPath,
-                            isDirectorReady = modelPacks.firstOrNull { it.id == "director_qwen3_06b" }?.isDownloaded == true,
                             onBack = {
                                 stopPreviewAudio()
                                 subRouteState.value = if (route.returnToReader) {
                                     SubRoute.Reader(route.bookId)
                                 } else SubRoute.None
-                            },
-                            onOpenModelHubForDirector = {
-                                stopPreviewAudio()
-                                subRouteState.value = SubRoute.None
-                                activeTabState.value = MainTab.MODELS
-                                emitMessage(getString(R.string.director_download))
                             },
                             onTogglePreview = { togglePreviewAudio(it) },
                             onGoRecordNewVoice = { charId, charName ->
@@ -898,7 +896,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onStartReading = {
                                 stopPreviewAudio()
-                                subRouteState.value = SubRoute.Reader(route.bookId)
+                                appInstance.playbackController.stopPlaybackOnly()
+                                appInstance.playbackController.setCustomVoiceMode(-1)
+                                subRouteState.value = SubRoute.Reader(route.bookId, playCast = true)
                             }
                         )
                     }
@@ -1063,6 +1063,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ReaderRouteHost(
         bookId: String,
+        playCast: Boolean,
         voices: List<VoiceProfileEntity>,
         playbackState: com.voiceread.app.service.PlaybackUiState,
         modelPacks: List<com.voiceread.app.service.ModelPackUiState>,
@@ -1082,13 +1083,15 @@ class MainActivity : ComponentActivity() {
         val charsFlow = remember(bookId) { appInstance.repository.observeCharacters(bookId) }
 
         val book by bookFlow.collectAsState(initial = null)
-        val characters by charsFlow.collectAsState(initial = emptyList())
+        val storedCharacters by charsFlow.collectAsState(initial = emptyList())
+        val characters = remember(storedCharacters, voices, book?.castTopX) {
+            storedCharacters.withPlayableVoices(voices, book?.castTopX ?: 1)
+        }
         val audioCacheRevision by appInstance.audioCache.revision.collectAsState()
 
         var chapters by remember(bookId) { mutableStateOf<List<BookChapterEntity>>(emptyList()) }
         var currentChapterIdx by remember(bookId) { mutableIntStateOf(-1) }
         var scriptLines by remember(bookId) { mutableStateOf<List<ScriptLine>>(emptyList()) }
-        var scriptReloadToken by remember { mutableIntStateOf(0) }
         var chapterCachedCount by remember(bookId) { mutableIntStateOf(0) }
 
         val downloadedEngines = remember(modelPacks) {
@@ -1112,8 +1115,10 @@ class MainActivity : ComponentActivity() {
 
         val activeChapterIdx = currentChapterIdx.coerceAtLeast(0)
 
-        LaunchedEffect(book?.id, book?.castTopX, activeChapterIdx, scriptReloadToken, characters.size) {
+        LaunchedEffect(book?.id, book?.castTopX, currentChapterIdx, storedCharacters) {
             val b = book ?: return@LaunchedEffect
+            if (currentChapterIdx < 0) return@LaunchedEffect
+            scriptLines = emptyList()
             scriptLines = appInstance.repository.loadChapterScript(b, activeChapterIdx)
         }
 
@@ -1126,6 +1131,7 @@ class MainActivity : ComponentActivity() {
             activeTtsEngineId,
             playbackState.languageOverride,
             playbackState.playbackSpeed,
+            playbackState.customVoiceMode,
             audioCacheRevision
         ) {
             val b = book ?: return@LaunchedEffect
@@ -1175,8 +1181,20 @@ class MainActivity : ComponentActivity() {
 
         val currentBook = book ?: return
 
+        val sameChapter = playbackState.bookId == bookId && playbackState.chapterIndex == activeChapterIdx
+        val resumeFrom = if (sameChapter && playbackState.currentLineOrder >= 0) playbackState.currentLineOrder
+            else if (currentBook.lastChapterIndex == activeChapterIdx) currentBook.lastLineOrder.coerceAtLeast(0)
+            else 0
+        LaunchedEffect(playCast, scriptLines, chapters, characters) {
+            if (playCast && scriptLines.isNotEmpty() && chapters.isNotEmpty() && characters.isNotEmpty()) {
+                subRouteState.value = SubRoute.Reader(bookId)
+                launchPlaybackForChapter(currentBook, activeChapterIdx, resumeFrom)
+            }
+        }
+
         ReaderScreen(
             book = currentBook,
+            hasDualVoices = voices.count { it.isBuiltIn } > 1,
             chapters = chapters,
             currentChapterIndex = activeChapterIdx,
             scriptLines = scriptLines,
@@ -1202,7 +1220,6 @@ class MainActivity : ComponentActivity() {
                 if (playbackState.isPlaying) {
                     appInstance.playbackController.stopPlaybackOnly()
                 } else {
-                    val resumeFrom = playbackState.currentLineOrder.takeIf { it >= 0 } ?: 0
                     launchPlaybackForChapter(currentBook, activeChapterIdx, resumeFrom)
                 }
             },
@@ -1227,7 +1244,14 @@ class MainActivity : ComponentActivity() {
             onOverrideLineSpeaker = { lineOrder, charId ->
                 scope.launch {
                     appInstance.repository.overrideLineSpeaker(currentBook.id, activeChapterIdx, lineOrder, charId)
-                    scriptReloadToken++
+                    if (currentChapterIdx != activeChapterIdx) return@launch
+                    val updated = appInstance.repository.loadChapterScript(currentBook, activeChapterIdx)
+                    if (currentChapterIdx != activeChapterIdx) return@launch
+                    scriptLines = updated
+                    val state = appInstance.playbackController.state.value
+                    if (state.isPlaying && state.bookId == bookId && state.chapterIndex == activeChapterIdx) {
+                        launchPlaybackForChapter(currentBook, activeChapterIdx, state.currentLineOrder)
+                    }
                     emitMessage(getString(R.string.speaker_updated))
                 }
             },
@@ -1242,12 +1266,10 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun CastMappingRouteHost(
         bookId: String,
-        returnToReader: Boolean,
         voices: List<VoiceProfileEntity>,
+        usesRecordings: Boolean,
         playingPreviewPath: String?,
-        isDirectorReady: Boolean,
         onBack: () -> Unit,
-        onOpenModelHubForDirector: () -> Unit,
         onTogglePreview: (String) -> Unit,
         onGoRecordNewVoice: (characterId: String, characterName: String) -> Unit,
         onStartReading: () -> Unit
@@ -1257,60 +1279,68 @@ class MainActivity : ComponentActivity() {
         val charsFlow = remember(bookId) { appInstance.repository.observeCharacters(bookId) }
 
         val book by bookFlow.collectAsState(initial = null)
-        val characters by charsFlow.collectAsState(initial = emptyList())
-        val currentBook = book ?: return
-        val effectiveVoices = remember(voices) {
-            if (appInstance.modelManager.isBertCustomVitsReady()) {
-                val builtIns = TtsPlaybackController.builtInBertVoices(this@MainActivity)
-                val existingIds = voices.map { it.id }.toSet()
-                builtIns.filter { it.id !in existingIds } + voices
-            } else {
-                voices
-            }
+        val storedCharacters by charsFlow.collectAsState(initial = emptyList())
+        val characters = remember(storedCharacters, voices, book?.castTopX) {
+            storedCharacters.withPlayableVoices(voices, book?.castTopX ?: 1)
         }
+        val currentBook = book ?: return
+        val edits = remember(bookId) { Mutex() }
+        var scanning by remember(bookId) { mutableStateOf(false) }
+        fun save(action: suspend () -> Unit) {
+            scope.launch { edits.withLock { action() } }
+        }
+        val missingVoice = if (usesRecordings) R.string.record_first else R.string.setup_engine
 
         CastMappingScreen(
             book = currentBook,
             characters = characters,
-            voices = effectiveVoices,
-            isDirectorModelReady = isDirectorReady,
+            voices = voices,
+            usesRecordings = usesRecordings,
+            scanning = scanning,
             playingPreviewPath = playingPreviewPath,
-            onBack = onBack,
+            onBack = { save { onBack() } },
             onTopXChanged = { topX ->
-                scope.launch { appInstance.repository.updateBookTopX(currentBook.id, topX) }
+                save { appInstance.repository.updateBookTopX(currentBook.id, topX) }
             },
-            onModeChanged = { mode ->
-                scope.launch {
-                    appInstance.repository.updateCastMode(currentBook.id, mode)
-                    emitMessage(
-                        if (mode == "FAST_ZERO_MODEL") getString(R.string.fast_cast_enabled)
-                        else getString(R.string.director_enabled)
-                    )
+            onRescan = {
+                scanning = true
+                save {
+                    try {
+                        val count = appInstance.repository.rescanCharacters(currentBook)
+                        emitMessage(getString(R.string.rescan_result, count))
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        emitMessage(getString(R.string.rescan_failed))
+                    } finally {
+                        scanning = false
+                    }
                 }
             },
-            onOpenModelHubForDirector = onOpenModelHubForDirector,
             onAutoAssignClick = {
-                scope.launch {
-                    if (effectiveVoices.isEmpty()) {
-                        emitMessage(getString(R.string.record_first))
+                save {
+                    if (voices.isEmpty()) {
+                        emitMessage(getString(missingVoice))
                     } else {
-                        appInstance.repository.autoAssignCastVoices(currentBook.id, currentBook.castTopX)
-                        emitMessage(getString(R.string.cast_assigned, currentBook.castTopX))
+                        appInstance.repository.autoAssignCastVoices(currentBook.id)
+                        emitMessage(getString(R.string.cast_assigned))
                     }
                 }
             },
             onAssignVoice = { charId, voiceId ->
-                scope.launch { appInstance.repository.assignVoiceToCharacter(currentBook.id, charId, voiceId) }
+                save { appInstance.repository.assignVoiceToCharacter(currentBook.id, charId, voiceId) }
             },
             onToggleCharacterGender = { charId, currentGender ->
-                scope.launch { appInstance.repository.toggleCharacterGender(currentBook.id, charId, currentGender) }
+                save { appInstance.repository.toggleCharacterGender(currentBook.id, charId, currentGender) }
             },
             onTogglePreviewVoice = onTogglePreview,
             onGoRecordNewVoice = { charId ->
                 val charName = characters.firstOrNull { it.characterId == charId }?.canonicalName ?: getString(R.string.character)
                 onGoRecordNewVoice(charId, charName)
             },
-            onStartMultiVoiceReading = onStartReading
+            onStartMultiVoiceReading = {
+                if (voices.isEmpty()) emitMessage(getString(missingVoice)) else save { onStartReading() }
+            }
         )
     }
 

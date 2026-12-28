@@ -191,6 +191,7 @@ fun ReaderPaperPreview() {
             themeMode = ReaderThemeMode.MORNING_PAPER,
             chapterCachedCount = 18,
             activeTtsEngineId = ModelDownloadManager.PACK_TTS_CUSTOM_VITS,
+            hasDualVoices = true,
             downloadedEngines = listOf(
                 ModelDownloadManager.PACK_TTS_CUSTOM_VITS to "专属定制",
                 ModelDownloadManager.PACK_TTS_17B_HQ to "1.7B 旗舰"
@@ -238,6 +239,7 @@ fun ReaderTheaterPreview() {
             themeMode = ReaderThemeMode.MORNING_PAPER,
             chapterCachedCount = 8,
             activeTtsEngineId = ModelDownloadManager.PACK_TTS_CUSTOM_VITS,
+            hasDualVoices = true,
             downloadedEngines = listOf(
                 ModelDownloadManager.PACK_TTS_CUSTOM_VITS to "专属定制",
                 ModelDownloadManager.PACK_TTS_17B_HQ to "1.7B 旗舰"

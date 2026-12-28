@@ -24,8 +24,8 @@ class VoiceReadApp : Application() {
         super.onCreate()
         L10n.resources = { getString(it.stringRes) }
         database = AppDatabase.get(this)
-        repository = VoiceReadRepository(this, database)
         modelManager = ModelDownloadManager(this)
+        repository = VoiceReadRepository(this, database, modelManager)
         audioCache = ChapterAudioCacheManager(this)
         playbackController = TtsPlaybackController(
             context = this,

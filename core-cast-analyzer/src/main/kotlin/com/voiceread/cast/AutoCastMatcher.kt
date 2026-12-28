@@ -13,42 +13,44 @@ object AutoCastMatcher {
         availableVoices: List<VoiceSlotInfo>,
         existingManualMap: Map<String, String> = emptyMap()
     ): Map<String, String> {
-        if (availableVoices.isEmpty()) return existingManualMap
+        if (availableVoices.isEmpty()) return emptyMap()
 
         val clampedX = topX.coerceIn(1, FastCastScanner.MAX_TOP_NAMED)
-        val maleVoices = availableVoices.filter { it.gender == VoiceGender.MALE }.ifEmpty { availableVoices }
-        val femaleVoices = availableVoices.filter { it.gender == VoiceGender.FEMALE }.ifEmpty { availableVoices }
-        val narratorVoice = availableVoices.firstOrNull { it.isNarratorPreferred }
-            ?: availableVoices.firstOrNull { it.gender == VoiceGender.NEUTRAL }
-            ?: maleVoices.first()
-
-        val result = HashMap<String, String>(existingManualMap)
-
-        // 1. 旁白
-        result.putIfAbsent(FastCastScanner.ID_NARRATOR, narratorVoice.voiceId)
-
-        // 2. 其他男/女兜底
-        result.putIfAbsent(FastCastScanner.ID_OTHER_MALE, maleVoices.last().voiceId)
-        result.putIfAbsent(FastCastScanner.ID_OTHER_FEMALE, femaleVoices.last().voiceId)
-
-        // 3. Top-(X-1) 实名角色按同性别轮询分配（尽量错开）
+        val narrator = FastCastScanner.ID_NARRATOR
+        val availableIds = availableVoices.map { it.voiceId }.toSet()
+        val result = existingManualMap.filterValues { it in availableIds }.toMutableMap()
         val activeNamed = characters
             .filter { it.rankOrder in 1..FastCastScanner.MAX_TOP_NAMED }
             .sortedBy { it.rankOrder }
-            .take((clampedX - 1).coerceAtLeast(0))
+            .take(clampedX - 1)
 
-        // 若同性别声线池有 2 条以上，实名主角优先错开旁白已占用的声线
-        var maleIdx = if (maleVoices.size > 1 && maleVoices[0].voiceId == narratorVoice.voiceId) 1 else 0
-        var femaleIdx = if (femaleVoices.size > 1 && femaleVoices[0].voiceId == narratorVoice.voiceId) 1 else 0
-        for (cp in activeNamed) {
-            if (cp.id in result) continue
-            val chosen = when (cp.gender) {
-                VoiceGender.FEMALE -> femaleVoices[femaleIdx++ % femaleVoices.size]
-                VoiceGender.MALE -> maleVoices[maleIdx++ % maleVoices.size]
-                VoiceGender.NEUTRAL -> narratorVoice
-            }
-            result[cp.id] = chosen.voiceId
+        // Reserve manual choices first. Share usage counts across gender pools:
+        // a model with only female voices also serves male and unknown characters.
+        val usage = activeNamed.mapNotNull { result[it.id] }.groupingBy { it }.eachCount().toMutableMap()
+        val narratorId = result.getOrPut(narrator) {
+            availableVoices.minWith(compareBy(
+                { usage[it.voiceId] ?: 0 }, { !it.isNarratorPreferred }, { it.gender != VoiceGender.NEUTRAL }
+            )).voiceId
         }
+        usage[narratorId] = usage.getOrDefault(narratorId, 0) + 1
+        var previous = narratorId
+
+        fun choose(gender: VoiceGender): String {
+            val pool = if (gender == VoiceGender.NEUTRAL) availableVoices else
+                availableVoices.filter { it.gender == gender }.ifEmpty { availableVoices }
+            return pool.minWith(compareBy(
+                { usage[it.voiceId] ?: 0 }, { it.voiceId == previous }, { it.voiceId == narratorId }
+            )).voiceId
+        }
+
+        fun assign(id: String, gender: VoiceGender) {
+            previous = result.getOrPut(id) {
+                choose(gender).also { usage[it] = usage.getOrDefault(it, 0) + 1 }
+            }
+        }
+        for (cp in activeNamed) assign(cp.id, cp.gender)
+        assign(FastCastScanner.ID_OTHER_MALE, VoiceGender.MALE)
+        assign(FastCastScanner.ID_OTHER_FEMALE, VoiceGender.FEMALE)
         return result
     }
 }
