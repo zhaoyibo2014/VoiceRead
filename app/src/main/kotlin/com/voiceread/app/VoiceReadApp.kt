@@ -6,6 +6,7 @@ import com.voiceread.app.data.VoiceReadRepository
 import com.voiceread.app.service.ChapterAudioCacheManager
 import com.voiceread.app.service.ModelDownloadManager
 import com.voiceread.app.service.TtsPlaybackController
+import com.voiceread.book.L10n
 
 class VoiceReadApp : Application() {
     lateinit var database: AppDatabase
@@ -21,6 +22,7 @@ class VoiceReadApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        L10n.resources = { getString(it.stringRes) }
         database = AppDatabase.get(this)
         repository = VoiceReadRepository(this, database)
         modelManager = ModelDownloadManager(this)

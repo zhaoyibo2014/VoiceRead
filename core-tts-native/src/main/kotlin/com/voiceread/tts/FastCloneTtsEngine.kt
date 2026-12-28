@@ -8,7 +8,7 @@ import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsMatchaModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
-import com.voiceread.book.tr
+import com.voiceread.book.CoreText
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -72,7 +72,7 @@ internal class FastCloneTtsEngine private constructor(
             val missing = listOf(acousticFile, vocoderFile, lexicon, tokens, dictDir, refEncFile, convFile)
                 .firstOrNull { !it.exists() }
             if (missing != null) {
-                lastError = tr("极速引擎模型文件缺失：${missing.name}", "Fast engine model file missing: ${missing.name}")
+                lastError = CoreText.FAST_MISSING.text(missing.name)
                 Log.e(TAG, lastError)
                 return null
             }
@@ -156,7 +156,7 @@ internal class FastCloneTtsEngine private constructor(
                     val calSr = calAudio.sampleRate.takeIf { it > 0 } ?: OpenVoiceDsp.OPENVOICE_SR
                     val cal22k = OpenVoiceDsp.resampleCubic(calAudio.samples, calSr, OpenVoiceDsp.OPENVOICE_SR)
                     val emb = computeToneEmbedding(env, refSession!!, cal22k)
-                        ?: error(tr("无法提取底座音色特征", "Couldn't extract base voice features"))
+                        ?: error(CoreText.BASE_VOICE_FAILED.text())
                     saveEmbeddingBin(baseSeFile, emb)
                     Log.i(TAG, "Calibrated base matcha_base_se.bin in ${System.currentTimeMillis() - calStart} ms")
                     emb
@@ -171,7 +171,7 @@ internal class FastCloneTtsEngine private constructor(
                     baseSpeakerEmb = baseSe
                 )
             } catch (t: Throwable) {
-                lastError = t.message ?: tr("极速引擎初始化异常", "Fast engine failed to start")
+                lastError = t.message ?: CoreText.FAST_INIT_FAILED.text()
                 Log.e(TAG, "FastClone load failed", t)
                 runCatching { convSession?.close() }
                 runCatching { refSession?.close() }
@@ -244,7 +244,7 @@ internal class FastCloneTtsEngine private constructor(
             val t0 = System.currentTimeMillis()
             val audio22k = OpenVoiceDsp.resampleCubic(pcm24k, OpenVoiceDsp.OUTPUT_SR, OpenVoiceDsp.OPENVOICE_SR)
             val emb = computeToneEmbedding(ortEnv, refEncoderSession, audio22k) ?: run {
-                lastError = tr("参考音频过短或无有效人声", "Reference audio is too short or has no speech")
+                lastError = CoreText.REFERENCE_SHORT.text()
                 return false
             }
             val dst = File(outSePath)
@@ -253,7 +253,7 @@ internal class FastCloneTtsEngine private constructor(
             Log.i(TAG, "Extracted OpenVoice SE (${dst.name}) in ${System.currentTimeMillis() - t0} ms")
             true
         } catch (t: Throwable) {
-            lastError = t.message ?: tr("提取极速声纹失败", "Voiceprint extraction failed")
+            lastError = t.message ?: CoreText.VOICEPRINT_FAILED.text()
             Log.e(TAG, "extractToneEmbedding failed", t)
             false
         }
@@ -334,7 +334,7 @@ internal class FastCloneTtsEngine private constructor(
             return 0
         } catch (t: Throwable) {
             if (cancelFlag.get()) return -5
-            lastError = t.message ?: tr("极速引擎合成异常", "Fast engine synthesis error")
+            lastError = t.message ?: CoreText.FAST_SYNTHESIS_FAILED.text()
             Log.e(TAG, "FastClone synthesize failed", t)
             return -2
         }

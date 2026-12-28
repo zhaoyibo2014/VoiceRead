@@ -6,11 +6,11 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
-import com.voiceread.book.tr
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -31,6 +31,7 @@ class TtsDaemonService : Service() {
         const val ACTION_START_PLAYBACK_FGS = "com.voiceread.tts.START_PLAYBACK_FGS"
         const val ACTION_STOP_PLAYBACK_FGS = "com.voiceread.tts.STOP_PLAYBACK_FGS"
         const val EXTRA_BOOK_TITLE = "book_title"
+        const val EXTRA_CACHING = "caching"
 
         private const val CHANNEL_ID = "voiceread_playback"
         private const val NOTIF_ID = 2003
@@ -66,14 +67,25 @@ class TtsDaemonService : Service() {
         mainHandler.postDelayed(idleKillRunnable, IDLE_AUTO_KILL_MS)
     }
 
+    private var foregroundTitle: String? = null
+    private var caching = false
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        foregroundTitle?.let { promoteToPlaybackForeground(it) }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START_PLAYBACK_FGS -> {
                 mainHandler.removeCallbacks(idleKillRunnable)
-                val title = intent.getStringExtra(EXTRA_BOOK_TITLE).orEmpty().ifBlank { tr("声阅有声剧", "VoiceRead audiobook") }
+                val title = intent.getStringExtra(EXTRA_BOOK_TITLE).orEmpty()
+                caching = intent.getBooleanExtra(EXTRA_CACHING, false)
+                foregroundTitle = title
                 promoteToPlaybackForeground(title)
             }
             ACTION_STOP_PLAYBACK_FGS -> {
+                foregroundTitle = null
                 runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 resetIdleTimer()
             }
@@ -85,11 +97,12 @@ class TtsDaemonService : Service() {
         runCatching {
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, tr("声阅有声朗读", "VoiceRead reading"), NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, getString(R.string.tts_channel), NotificationManager.IMPORTANCE_LOW)
             )
+            val title = bookTitle.ifBlank { getString(R.string.tts_audiobook) }
             val notif = Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle(tr("正在朗读 · $bookTitle", "Reading · $bookTitle"))
-                .setContentText(tr("端侧离线多人演播进行中", "Offline multi-voice reading in progress"))
+                .setContentTitle(getString(if (caching) R.string.tts_caching else R.string.tts_reading, title))
+                .setContentText(getString(R.string.tts_offline))
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setOngoing(true)
                 .build()
@@ -335,7 +348,7 @@ class TtsDaemonService : Service() {
                         EngineMode.CUSTOM_VITS -> {
                             val ce = customVitsEngine
                             if (ce == null) {
-                                callback.onComplete(-1, tr("定制 VITS 语音引擎尚未加载", "Custom VITS engine not loaded"))
+                                callback.onComplete(-1, getString(R.string.tts_vits_not_loaded))
                                 return@execute
                             }
                             val st = ce.synthesizeStream(
@@ -355,7 +368,7 @@ class TtsDaemonService : Service() {
                         EngineMode.FAST_CLONE -> {
                             val fe = fastEngine
                             if (fe == null) {
-                                callback.onComplete(-1, tr("极速语音引擎尚未加载", "Fast engine not loaded"))
+                                callback.onComplete(-1, getString(R.string.tts_fast_not_loaded))
                                 return@execute
                             }
                             val fallbackPcm = if (spkEmbPath.isNullOrBlank() || !File(spkEmbPath).isFile) {
@@ -376,7 +389,7 @@ class TtsDaemonService : Service() {
                         EngineMode.QWEN -> {
                             val h = handleRef.get()
                             if (h == 0L) {
-                                callback.onComplete(-1, tr("TTS 模型尚未加载", "Speech model not loaded"))
+                                callback.onComplete(-1, getString(R.string.tts_model_not_loaded))
                                 return@execute
                             }
                             val fallbackPcm = if (spkEmbPath.isNullOrBlank() || !File(spkEmbPath).isFile) {
@@ -404,11 +417,11 @@ class TtsDaemonService : Service() {
                         }
 
                         EngineMode.NONE -> {
-                            runCatching { callback.onComplete(-1, tr("TTS 模型尚未加载", "Speech model not loaded")) }
+                            runCatching { callback.onComplete(-1, getString(R.string.tts_model_not_loaded)) }
                         }
                     }
                 } catch (t: Throwable) {
-                    runCatching { callback.onComplete(-3, t.message ?: tr("合成异常", "Synthesis error")) }
+                    runCatching { callback.onComplete(-3, t.message ?: getString(R.string.tts_synthesis_error)) }
                 } finally {
                     resetIdleTimer()
                 }

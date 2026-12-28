@@ -5,7 +5,7 @@ import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
-import com.voiceread.book.tr
+import com.voiceread.book.CoreText
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -57,7 +57,7 @@ internal class CustomVitsTtsEngine private constructor(
 
             val missing = listOf(modelFile, tokensFile).firstOrNull { !it.isFile }
             if (missing != null) {
-                lastError = tr("定制 VITS 模型文件缺失：${missing.name}", "Custom VITS model file missing: ${missing.name}")
+                lastError = CoreText.VITS_MISSING.text(missing.name)
                 Log.e(TAG, lastError)
                 return null
             }
@@ -102,7 +102,7 @@ internal class CustomVitsTtsEngine private constructor(
                 )
                 CustomVitsTtsEngine(root, loadedTts, sr, nSpk)
             } catch (t: Throwable) {
-                lastError = t.message ?: tr("定制 VITS 引擎初始化失败", "Custom VITS engine failed to start")
+                lastError = t.message ?: CoreText.VITS_INIT_FAILED.text()
                 Log.e(TAG, "CustomVits load failed", t)
                 runCatching { loadedTts?.release() }
                 null
@@ -228,7 +228,7 @@ internal class CustomVitsTtsEngine private constructor(
             0
         } catch (t: Throwable) {
             if (cancelFlag.get()) return -5
-            lastError = t.message ?: tr("定制 VITS 合成异常", "Custom VITS synthesis error")
+            lastError = t.message ?: CoreText.VITS_SYNTHESIS_FAILED.text()
             Log.e(TAG, "CustomVits synthesize failed", t)
             -2
         }

@@ -2,11 +2,11 @@ package com.voiceread.app.data
 
 import android.content.Context
 import android.net.Uri
+import com.voiceread.app.R
 import com.voiceread.book.ChapterIndexEntry
 import com.voiceread.book.EncodingDetector
 import com.voiceread.book.EpubChapterLoader
 import com.voiceread.book.TxtChapterIndexer
-import com.voiceread.book.tr
 import com.voiceread.cast.AutoCastMatcher
 import com.voiceread.cast.CastScanReport
 import com.voiceread.cast.CharacterProfile
@@ -15,6 +15,7 @@ import com.voiceread.cast.ScriptLine
 import com.voiceread.cast.VoiceGender
 import com.voiceread.cast.VoiceSlotInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -29,11 +30,12 @@ class VoiceReadRepository(
     val booksDir = File(context.filesDir, "books").apply { mkdirs() }
     val voicesDir = File(context.filesDir, "voices").apply { mkdirs() }
 
-    val booksFlow = db.bookDao().observeAll()
+    val booksFlow = db.bookDao().observeAll().map { books -> books.map { it.localized() } }
     val voicesFlow = db.voiceProfileDao().observeAll()
 
-    fun observeBook(bookId: String) = db.bookDao().observeById(bookId)
+    fun observeBook(bookId: String) = db.bookDao().observeById(bookId).map { it?.localized() }
     fun observeCharacters(bookId: String) = db.bookDao().observeCharacters(bookId)
+        .map { characters -> characters.map { it.localized() } }
 
     suspend fun importBookFromUri(uri: Uri, displayName: String): BookEntity = withContext(Dispatchers.IO) {
         val ext = displayName.substringAfterLast('.', "txt").lowercase()
@@ -41,7 +43,7 @@ class VoiceReadRepository(
         val dst = File(booksDir, "$bookId.$ext")
         context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(dst).use { output -> input.copyTo(output) }
-        } ?: error(tr("无法读取所选电子书文件", "Can't read the selected book file"))
+        } ?: error(context.getString(R.string.book_unreadable))
         importBookFromLocalFile(dst, displayName.substringBeforeLast('.'))
     }
 
@@ -71,7 +73,7 @@ class VoiceReadRepository(
                     totalChapters = indexed.chapters.size
                 )
                 chapterEntities = indexed.chapters.map {
-                    BookChapterEntity(bookId, it.index, it.title, 0L, 0L, it.zipEntryPath)
+                    BookChapterEntity(bookId, it.index, it.sourceTitle.orEmpty(), 0L, 0L, it.zipEntryPath)
                 }
                 scanReport = FastCastScanner.scanChapters(indexed.chapters.size) { idx ->
                     EpubChapterLoader.readChapterParagraphs(storedFile, indexed.chapters[idx].zipEntryPath).joinToString("\n")
@@ -121,7 +123,7 @@ class VoiceReadRepository(
         }
 
     suspend fun getChapters(bookId: String): List<BookChapterEntity> = withContext(Dispatchers.IO) {
-        db.bookDao().getChapters(bookId)
+        db.bookDao().getChapters(bookId).map { it.localized() }
     }
 
     suspend fun loadChapterScript(book: BookEntity, chapterIndex: Int): List<ScriptLine> = withContext(Dispatchers.IO) {
@@ -140,7 +142,7 @@ class VoiceReadRepository(
             )
         }
 
-        val chars = db.bookDao().getCharacters(book.id).map { it.toDomain() }
+        val chars = db.bookDao().getCharacters(book.id).map { it.localized().toDomain() }
         val baseScript = FastCastScanner.parseChapterScript(paragraphs, chars, book.castTopX)
         val overrides = db.bookDao().getLineOverrides(book.id, chapterIndex).associateBy { it.lineOrder }
         val charById = chars.associateBy { it.id }
@@ -170,7 +172,7 @@ class VoiceReadRepository(
      * 以及用户本地录制与本地导入的全部自定义声线。
      */
     private suspend fun buildCastCandidateVoices(): List<VoiceSlotInfo> {
-        val builtIns = com.voiceread.app.service.TtsPlaybackController.builtInBertVoices().map { it.toSlotInfo() }
+        val builtIns = com.voiceread.app.service.TtsPlaybackController.builtInBertVoices(context).map { it.toSlotInfo() }
         val builtInIds = builtIns.map { it.voiceId }.toSet()
         val userVoices = db.voiceProfileDao().getAll()
             .filter { it.id !in builtInIds }

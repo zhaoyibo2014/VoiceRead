@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tts_audiobook">VoiceRead オーディオブック</string>
+    <string name="tts_channel">VoiceRead 読み上げ</string>
+    <string name="tts_reading">読み上げ中 · %1$s</string>
+    <string name="tts_offline">オフラインで複数の声を再生中</string>
+    <string name="tts_vits_not_loaded">カスタム VITS が未読み込みです</string>
+    <string name="tts_fast_not_loaded">高速エンジンが未読み込みです</string>
+    <string name="tts_model_not_loaded">音声モデルが未読み込みです</string>
+    <string name="tts_synthesis_error">音声合成エラー</string>
+    <string name="tts_caching">キャッシュ中 · %1$s</string>
+</resources>

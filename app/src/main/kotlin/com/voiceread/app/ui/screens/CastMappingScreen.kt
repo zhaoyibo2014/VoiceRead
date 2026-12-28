@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,16 +50,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voiceread.app.R
 import com.voiceread.app.data.BookCharacterEntity
 import com.voiceread.app.data.BookEntity
 import com.voiceread.app.data.VoiceProfileEntity
 import com.voiceread.app.ui.theme.LocalVoiceReadColors
-import com.voiceread.book.tr
 import com.voiceread.cast.FastCastScanner
 import kotlin.math.roundToInt
 
@@ -119,17 +124,17 @@ fun CastMappingScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("返回", "Back"), tint = colors.textPrimary)
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back), tint = colors.textPrimary)
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = tr("角色配音台", "Cast"),
+                            text = stringResource(R.string.cast),
                             color = colors.textPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = tr("《${book.title}》 · 已识别 ${allNamed.size} 位实名主要人物", "“${book.title}” · ${allNamed.size} named characters found"),
+                            text = pluralStringResource(R.plurals.cast_summary, allNamed.size, book.title, allNamed.size),
                             color = colors.textSecondary,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -150,7 +155,7 @@ fun CastMappingScreen(
                         ) {
                             Icon(Icons.Rounded.AutoAwesome, null, tint = colors.accent, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("智能配声", "Auto-assign"), color = colors.accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.auto_assign), color = colors.accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -166,7 +171,7 @@ fun CastMappingScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = tr("本地角色拆解引擎", "Character detection"),
+                            text = stringResource(R.string.detect_characters),
                             color = colors.textSecondary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium
@@ -175,15 +180,15 @@ fun CastMappingScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val fastSelected = book.castAnalysisMode == "FAST_ZERO_MODEL"
                             ModeTogglePill(
-                                title = tr("⚡ 极速零模型 (保底)", "⚡ Fast rule-based (default)"),
-                                subtitle = tr("0 MB · 秒扫全书", "0 MB · instant"),
+                                title = stringResource(R.string.cast_fast),
+                                subtitle = stringResource(R.string.cast_fast_details),
                                 selected = fastSelected,
                                 modifier = Modifier.weight(1f),
                                 onClick = { onModeChanged("FAST_ZERO_MODEL") }
                             )
                             ModeTogglePill(
-                                title = tr("🎬 本地 AI 导演", "🎬 Local AI director"),
-                                subtitle = if (isDirectorModelReady) tr("已就绪 · 群戏精修", "Ready · group scenes") else tr("按需拉取 ~400MB", "~400 MB download"),
+                                title = stringResource(R.string.cast_director),
+                                subtitle = if (isDirectorModelReady) stringResource(R.string.director_ready) else stringResource(R.string.director_size),
                                 selected = !fastSelected,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
@@ -214,7 +219,8 @@ fun CastMappingScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = tr("独立配音角色数 (Top-X)", "Separately voiced characters (Top-X)"),
+                                text = stringResource(R.string.cast_count),
+                                modifier = Modifier.weight(1f, fill = false),
                                 color = colors.textPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -224,7 +230,7 @@ fun CastMappingScreen(
                                 color = colors.accentSoft
                             ) {
                                 Text(
-                                    text = "Top-$sliderTopX",
+                                    text = sliderTopX.toString(),
                                     color = colors.accent,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
@@ -233,8 +239,8 @@ fun CastMappingScreen(
                             }
                         }
                         val explain = when (sliderTopX) {
-                            1 -> tr("单人听书：全书统一由「旁白」朗读", "Single voice: the narrator reads everything")
-                            else -> tr("旁白 + 台词前 ${sliderTopX - 1} 位实名主角 + 其他男/女自动兜底", "Narrator + top ${sliderTopX - 1} named characters + shared male/female voices for the rest")
+                            1 -> stringResource(R.string.narrator_only)
+                            else -> pluralStringResource(R.plurals.cast_layout, sliderTopX - 1, sliderTopX - 1)
                         }
                         Text(explain, color = colors.textSecondary, fontSize = 12.sp)
                         Slider(
@@ -294,7 +300,7 @@ fun CastMappingScreen(
                 item {
                     val restCount = (allNamed.size - activeNamed.size).coerceAtLeast(0)
                     Text(
-                        text = tr("其他次要角色自动兜底（余下约 $restCount 位配角按性别分派）", "Minor characters (about $restCount) share a voice by gender"),
+                        text = stringResource(R.string.minor_characters, restCount),
                         color = colors.textSecondary,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(top = 6.dp, start = 4.dp)
@@ -334,7 +340,7 @@ fun CastMappingScreen(
                 Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = tr("应用配音并开始多人听书", "Apply and start listening"),
+                    text = stringResource(R.string.apply_cast),
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
@@ -422,9 +428,9 @@ private fun CharacterVoiceRowCard(
         else -> colors.textSecondary
     }
     val genderSymbol = when (character.gender) {
-        "FEMALE" -> tr("♀ 女", "♀ F")
-        "MALE" -> tr("♂ 男", "♂ M")
-        else -> tr("◎ 旁白", "◎ Narr.")
+        "FEMALE" -> stringResource(R.string.female_badge)
+        "MALE" -> stringResource(R.string.male_badge)
+        else -> stringResource(R.string.narrator_badge)
     }
 
     Surface(
@@ -457,6 +463,7 @@ private fun CharacterVoiceRowCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = character.canonicalName,
+                            modifier = Modifier.weight(1f, fill = false),
                             color = colors.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -479,7 +486,7 @@ private fun CharacterVoiceRowCard(
                         }
                     }
                     val sub = if (isNamed) {
-                        tr("#${character.rankOrder} · ${character.dialogueCount}句 · ${character.roleSummary}", "#${character.rankOrder} · ${character.dialogueCount} lines · ${character.roleSummary}")
+                        pluralStringResource(R.plurals.character_stats, character.dialogueCount, character.rankOrder, character.dialogueCount, character.roleSummary)
                     } else {
                         character.roleSummary
                     }
@@ -504,7 +511,7 @@ private fun CharacterVoiceRowCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = assignedVoice?.customName ?: tr("选择声线", "Choose voice"),
+                            text = assignedVoice?.customName ?: stringResource(R.string.choose_voice),
                             color = if (assignedVoice != null) colors.accent else colors.textSecondary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -526,7 +533,7 @@ private fun CharacterVoiceRowCard(
                     IconButton(onClick = onPlayAssignedVoice, modifier = Modifier.size(32.dp)) {
                         Icon(
                             if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                            contentDescription = tr("试听该声线", "Preview this voice"),
+                            contentDescription = stringResource(R.string.preview_voice),
                             tint = colors.accent,
                             modifier = Modifier.size(18.dp)
                         )
@@ -543,13 +550,13 @@ private fun CharacterVoiceRowCard(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
-                                text = tr("剧情线索：${character.roleSummary}", "About: ${character.roleSummary}"),
+                                text = stringResource(R.string.role_summary, character.roleSummary),
                                 color = colors.textSecondary,
                                 fontSize = 11.5.sp
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = tr("代表台词：${character.sampleLine}", "Sample line: ${character.sampleLine}"),
+                                text = stringResource(R.string.sample_line, character.sampleLine),
                                 color = colors.textPrimary,
                                 fontSize = 12.5.sp,
                                 lineHeight = 18.sp
@@ -598,20 +605,26 @@ private fun VoicePickerBottomSheetContent(
             .padding(bottom = 28.dp)
     ) {
         Text(
-            text = tr("为「${targetCharacter.canonicalName}」选择声线", "Choose a voice for “${targetCharacter.canonicalName}”"),
+            text = stringResource(R.string.choose_voice_for, targetCharacter.canonicalName),
             color = colors.textPrimary,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = tr("已自动把同性别声线置顶推荐 · 点击即可绑定", "Matching voices are listed first · tap to assign"),
+            text = stringResource(R.string.voice_match_hint),
             color = colors.textSecondary,
             fontSize = 12.sp
         )
         Spacer(Modifier.height(12.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("RECOMMEND" to tr("✨ 推荐", "✨ Suggested"), "BUILTIN" to tr("预置精调", "Built-in"), "ALL" to tr("全部", "All"), "FEMALE" to tr("♀ 女声", "♀ Female"), "MALE" to tr("♂ 男声", "♂ Male")).forEach { (k, label) ->
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                "RECOMMEND" to stringResource(R.string.suggested),
+                "BUILTIN" to stringResource(R.string.built_in),
+                "ALL" to stringResource(R.string.all_voices),
+                "FEMALE" to stringResource(R.string.female_voice),
+                "MALE" to stringResource(R.string.male_voice)
+            ).forEach { (k, label) ->
                 val sel = filter == k
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -632,7 +645,7 @@ private fun VoicePickerBottomSheetContent(
 
         if (displayedVoices.isEmpty()) {
             Text(
-                text = tr("该分类下暂无声线，点击下方现场录一条即可直接绑定", "No voices here yet. Record one below to assign it right away."),
+                text = stringResource(R.string.no_matching_voices),
                 color = colors.textSecondary,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(vertical = 18.dp)
@@ -666,7 +679,7 @@ private fun VoicePickerBottomSheetContent(
                                         .background(colors.accent.copy(alpha = 0.14f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(tr("精", "B"), color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.builtin_initial), color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             } else {
                                 IconButton(
@@ -675,7 +688,7 @@ private fun VoicePickerBottomSheetContent(
                                 ) {
                                     Icon(
                                         if (playingPreviewPath == v.cleanWavPath) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                        tr("试听", "Preview"),
+                                        stringResource(R.string.preview),
                                         tint = colors.accent
                                     )
                                 }
@@ -685,15 +698,16 @@ private fun VoicePickerBottomSheetContent(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = v.customName,
+                                        modifier = Modifier.weight(1f, fill = false),
                                         color = colors.textPrimary,
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     val srcTag = when {
-                                        isBuiltInVoice -> tr("预置精调", "Built-in")
-                                        v.sourceType == "IMPORT" -> tr("本地导入", "Imported")
-                                        else -> tr("本地录制", "Recorded")
+                                        isBuiltInVoice -> stringResource(R.string.built_in)
+                                        v.sourceType == "IMPORT" -> stringResource(R.string.imported)
+                                        else -> stringResource(R.string.recorded)
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
@@ -709,19 +723,19 @@ private fun VoicePickerBottomSheetContent(
                                     }
                                     if (recommended) {
                                         Spacer(Modifier.width(5.dp))
-                                        Text(tr("匹配", "Match"), color = colors.accent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.matched), color = colors.accent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                                 val g = when (v.gender) {
-                                    "FEMALE" -> tr("♀ 女声", "♀ Female")
-                                    "MALE" -> tr("♂ 男声", "♂ Male")
-                                    else -> tr("◎ 旁白/中性", "◎ Narrator / neutral")
+                                    "FEMALE" -> stringResource(R.string.female_voice)
+                                    "MALE" -> stringResource(R.string.male_voice)
+                                    else -> stringResource(R.string.narrator_neutral)
                                 }
-                                val sub = if (isBuiltInVoice) tr("$g · 0ms 瞬切 · 真 BERT 韵律", "$g · instant switch · True-BERT prosody") else "$g · ${String.format("%.1fs", v.durationSec)}"
+                                val sub = if (isBuiltInVoice) stringResource(R.string.builtin_details, g) else "$g · ${String.format(LocalConfiguration.current.locales[0], "%.1fs", v.durationSec)}"
                                 Text(sub, color = colors.textSecondary, fontSize = 11.5.sp)
                             }
                             if (selected) {
-                                Icon(Icons.Rounded.Check, tr("已选", "Selected"), tint = colors.accent, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Check, stringResource(R.string.voice_selected), tint = colors.accent, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -744,7 +758,7 @@ private fun VoicePickerBottomSheetContent(
             ) {
                 Icon(Icons.Rounded.Add, null, tint = colors.accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(tr("现场新录一条声线并绑定", "Record a new voice and assign it"), color = colors.accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.record_and_assign), color = colors.accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

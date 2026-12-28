@@ -6,7 +6,7 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.Process
 import android.os.ResultReceiver
-import com.voiceread.book.tr
+import com.voiceread.book.CoreText
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -53,7 +53,7 @@ class PurifySubprocessService : Service() {
         val receiver = intent.getParcelableExtra<ResultReceiver>(EXTRA_RECEIVER)
 
         if (inputPath.isNullOrBlank() || outDirPath.isNullOrBlank()) {
-            receiver?.send(RESULT_ERROR, Bundle().apply { putString(KEY_ERROR_MSG, tr("缺少输入/输出路径", "Missing input/output path")) })
+            receiver?.send(RESULT_ERROR, Bundle().apply { putString(KEY_ERROR_MSG, CoreText.MISSING_PATHS.text()) })
             stopAndKillProcess()
             return START_NOT_STICKY
         }

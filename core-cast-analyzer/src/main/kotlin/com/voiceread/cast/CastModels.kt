@@ -1,16 +1,20 @@
 package com.voiceread.cast
 
+import com.voiceread.book.CoreText
 
-import com.voiceread.book.tr
-enum class VoiceGender(val displayLabel: String, val symbol: String) {
-    MALE(tr("男声", "Male"), "♂"),
-    FEMALE(tr("女声", "Female"), "♀"),
-    NEUTRAL(tr("中性", "Neutral"), "◎")
+enum class VoiceGender(private val label: CoreText, val symbol: String) {
+    MALE(CoreText.MALE, "♂"),
+    FEMALE(CoreText.FEMALE, "♀"),
+    NEUTRAL(CoreText.NEUTRAL, "◎");
+
+    val displayLabel: String get() = label.text()
 }
 
-enum class CastAnalysisMode(val displayName: String) {
-    FAST_ZERO_MODEL(tr("极速零模型", "Fast rule-based")),
-    LOCAL_AI_DIRECTOR(tr("本地 AI 导演", "Local AI director"))
+enum class CastAnalysisMode(private val label: CoreText) {
+    FAST_ZERO_MODEL(CoreText.CAST_MODE_FAST),
+    LOCAL_AI_DIRECTOR(CoreText.CAST_MODE_DIRECTOR);
+
+    val displayName: String get() = label.text()
 }
 
 /**

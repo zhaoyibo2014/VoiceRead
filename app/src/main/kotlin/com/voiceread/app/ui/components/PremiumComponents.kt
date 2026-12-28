@@ -47,14 +47,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voiceread.app.R
 import com.voiceread.app.service.PlaybackUiState
 import com.voiceread.app.ui.theme.LocalVoiceReadColors
-import com.voiceread.book.tr
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -103,7 +104,6 @@ fun EditorialBookCover(
             Text(
                 text = title,
                 color = Color(0xFFFAF8F5),
-                fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp,
                 lineHeight = 23.sp,
@@ -219,7 +219,7 @@ fun TopStatusBarPlaybackPill(
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    text = playback.bookTitle.ifBlank { tr("听书", "Listen") },
+                    text = playback.bookTitle.ifBlank { stringResource(R.string.listen) },
                     color = Color(0xFFFFFDF9),
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
@@ -238,7 +238,7 @@ fun TopStatusBarPlaybackPill(
                 ) {
                     Icon(
                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = tr("播放或暂停", "Play or pause"),
+                        contentDescription = stringResource(R.string.play_pause),
                         tint = Color.White,
                         modifier = Modifier.size(12.dp)
                     )
@@ -298,7 +298,7 @@ fun MiniPlayerCapsule(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = playback.bookTitle.ifBlank { tr("正在听书", "Now playing") },
+                        text = playback.bookTitle.ifBlank { stringResource(R.string.now_playing) },
                         color = colors.textPrimary,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
@@ -306,8 +306,8 @@ fun MiniPlayerCapsule(
                         overflow = TextOverflow.Ellipsis
                     )
                     val sub = if (playback.currentCharacterName.isNotBlank()) {
-                        "${playback.currentCharacterName} · ${playback.currentVoiceName}"
-                    } else playback.statusHint
+                        "${playback.characterLabel(LocalContext.current)} · ${playback.voiceLabel(LocalContext.current)}"
+                    } else playback.statusLabel(LocalContext.current)
                     Text(
                         text = sub,
                         color = colors.textSecondary,
@@ -325,7 +325,7 @@ fun MiniPlayerCapsule(
                 ) {
                     Icon(
                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = tr("播放或暂停", "Play or pause"),
+                        contentDescription = stringResource(R.string.play_pause),
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )

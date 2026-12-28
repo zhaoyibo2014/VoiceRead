@@ -10,9 +10,9 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
@@ -21,6 +21,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
@@ -31,7 +32,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.voiceread.app.MainActivity
 import com.voiceread.app.R
-import com.voiceread.book.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,6 +64,7 @@ class FloatingRecorderService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var windowManager: WindowManager
 
+    private var overlayLocales: android.os.LocaleList? = null
     private var pillContainer: LinearLayout? = null
     private var pillParams: WindowManager.LayoutParams? = null
 
@@ -104,6 +105,20 @@ class FloatingRecorderService : Service() {
         return START_STICKY
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (pillContainer == null || newConfig.locales == overlayLocales) return
+        overlayLocales = newConfig.locales
+        startForegroundMinimal()
+        removeSettingsPopup()
+        // The overlay is a service-owned view, so the system does not reinflate its buttons.
+        fun refresh(view: View) {
+            (view.tag as? Int)?.let { view.contentDescription = getString(it) }
+            if (view is ViewGroup) for (i in 0 until view.childCount) refresh(view.getChildAt(i))
+        }
+        pillContainer?.let(::refresh)
+    }
+
     override fun onDestroy() {
         _isOverlayRunning.value = false
         removeSettingsPopup()
@@ -116,7 +131,7 @@ class FloatingRecorderService : Service() {
     private fun startForegroundMinimal() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, tr("声阅悬浮录声球", "VoiceRead floating recorder"), NotificationManager.IMPORTANCE_MIN)
+            NotificationChannel(CHANNEL_ID, getString(R.string.overlay_channel), NotificationManager.IMPORTANCE_MIN)
         )
         val hidePi = PendingIntent.getService(
             this, 10, Intent(this, FloatingRecorderService::class.java).setAction(ACTION_HIDE),
@@ -127,11 +142,11 @@ class FloatingRecorderService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(tr("声阅悬浮球运行中", "VoiceRead floating recorder is on"))
-            .setContentText(tr("点击红点即可一键录声", "Tap the red dot to record"))
+            .setContentTitle(getString(R.string.overlay_running))
+            .setContentText(getString(R.string.overlay_hint))
             .setSmallIcon(R.drawable.ic_tile_mic)
             .setContentIntent(openPi)
-            .addAction(0, tr("关闭悬浮球", "Close floating recorder"), hidePi)
+            .addAction(0, getString(R.string.overlay_close), hidePi)
             .setOngoing(true)
             .setSilent(true)
             .build()
@@ -144,6 +159,7 @@ class FloatingRecorderService : Service() {
     }
 
     private fun createAndAttachPill() {
+        overlayLocales = resources.configuration.locales
         val dm = resources.displayMetrics
         val pillBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -167,14 +183,14 @@ class FloatingRecorderService : Service() {
         }
 
         val recBtn = buildRecordCircleButton { handleRecordToggle(start = true) }
-        val folderBtn = buildIconPillButton(R.drawable.ic_float_folder, tr("导入音视频文件", "Import audio/video file")) {
+        val folderBtn = buildIconPillButton(R.drawable.ic_float_folder, R.string.import_media) {
             removeSettingsPopup()
             openVoiceReadStudio(autoImport = true)
         }
-        val settingsBtn = buildIconPillButton(R.drawable.ic_float_settings, tr("录制设置", "Recording settings")) {
+        val settingsBtn = buildIconPillButton(R.drawable.ic_float_settings, R.string.recording_settings) {
             toggleSettingsPopup()
         }
-        val closeBtn = buildIconPillButton(R.drawable.ic_float_close, tr("关闭悬浮球", "Close floating recorder")) {
+        val closeBtn = buildIconPillButton(R.drawable.ic_float_close, R.string.overlay_close) {
             dismissAllAndStop()
         }
 
@@ -205,13 +221,12 @@ class FloatingRecorderService : Service() {
             }
         }
         val timerTv = TextView(this).apply {
-            text = "00:00"
+            text = String.format(resources.configuration.locales[0], "%02d:%02d", 0, 0)
             setTextColor(Color.WHITE)
             textSize = 13.5f
-            typeface = Typeface.MONOSPACE
             setPadding(0, 0, dp(4), 0)
         }
-        val cancelBtn = buildIconPillButton(R.drawable.ic_float_close, tr("取消录制", "Cancel recording")) {
+        val cancelBtn = buildIconPillButton(R.drawable.ic_float_close, R.string.recording_cancel) {
             startService(Intent(this, VoiceRecorderService::class.java).setAction(VoiceRecorderService.ACTION_CANCEL))
         }
 
@@ -256,7 +271,8 @@ class FloatingRecorderService : Service() {
                 setColor(Color.parseColor("#1FFFFFFF"))
                 setStroke(dp(2), Color.parseColor("#CCFFFFFF"))
             }
-            contentDescription = tr("开始录声", "Start recording")
+            tag = R.string.recording_start
+            contentDescription = getString(R.string.recording_start)
             setOnClickListener { onClick() }
         }
         val innerDot = View(this).apply {
@@ -278,7 +294,8 @@ class FloatingRecorderService : Service() {
                 setColor(Color.parseColor("#38F43F5E"))
                 setStroke(dp(2), Color.parseColor("#FFF43F5E"))
             }
-            contentDescription = tr("完成提取", "Finish")
+            tag = R.string.finish
+            contentDescription = getString(R.string.finish)
             setOnClickListener { onClick() }
         }
         val innerSq = View(this).apply {
@@ -293,13 +310,14 @@ class FloatingRecorderService : Service() {
         return outer
     }
 
-    private fun buildIconPillButton(drawableRes: Int, desc: String, onClick: () -> Unit): View {
+    private fun buildIconPillButton(drawableRes: Int, @androidx.annotation.StringRes desc: Int, onClick: () -> Unit): View {
         return ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             setPadding(dp(8), dp(8), dp(8), dp(8))
             setImageResource(drawableRes)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            contentDescription = desc
+            tag = desc
+            contentDescription = getString(desc)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.TRANSPARENT)
@@ -409,42 +427,42 @@ class FloatingRecorderService : Service() {
             val curMax = VoiceRecorderService.getMaxSeconds(this)
             val curFullband = VoiceRecorderService.isDefaultFullband(this)
 
-            card.addView(makeTitle(tr("音频来源", "Audio source")))
+            card.addView(makeTitle(getString(R.string.audio_source)))
             val srcRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            srcRow.addView(makeChip(tr("手机内录", "Internal audio"), curInternal) {
+            srcRow.addView(makeChip(getString(R.string.internal_audio), curInternal) {
                 VoiceRecorderService.setPreferInternalCapture(this, true)
                 rebuildPopupContents()
             })
             srcRow.addView(spacer(dp(8)))
-            srcRow.addView(makeChip(tr("麦克风", "Microphone"), !curInternal) {
+            srcRow.addView(makeChip(getString(R.string.microphone), !curInternal) {
                 VoiceRecorderService.setPreferInternalCapture(this, false)
                 rebuildPopupContents()
             })
             card.addView(srcRow)
 
             card.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(1), dp(10)) })
-            card.addView(makeTitle(tr("单次录声上限", "Max clip length")))
+            card.addView(makeTitle(getString(R.string.clip_length)))
             val durRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            durRow.addView(makeChip(tr("10 秒", "10 s"), curMax == 10) {
+            durRow.addView(makeChip(getString(R.string.seconds_10), curMax == 10) {
                 VoiceRecorderService.setMaxSeconds(this, 10)
                 rebuildPopupContents()
             })
             durRow.addView(spacer(dp(8)))
-            durRow.addView(makeChip(tr("15 秒", "15 s"), curMax == 15) {
+            durRow.addView(makeChip(getString(R.string.seconds_15), curMax == 15) {
                 VoiceRecorderService.setMaxSeconds(this, 15)
                 rebuildPopupContents()
             })
             card.addView(durRow)
 
             card.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(1), dp(10)) })
-            card.addView(makeTitle(tr("默认优先音轨", "Preferred track")))
+            card.addView(makeTitle(getString(R.string.preferred_track)))
             val trackRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            trackRow.addView(makeChip(tr("24kHz 原声", "24 kHz original"), curFullband) {
+            trackRow.addView(makeChip(getString(R.string.original_track), curFullband) {
                 VoiceRecorderService.setDefaultFullband(this, true)
                 rebuildPopupContents()
             })
             trackRow.addView(spacer(dp(8)))
-            trackRow.addView(makeChip(tr("降噪干声", "Denoised"), !curFullband) {
+            trackRow.addView(makeChip(getString(R.string.denoised_track), !curFullband) {
                 VoiceRecorderService.setDefaultFullband(this, false)
                 rebuildPopupContents()
             })
@@ -504,7 +522,7 @@ class FloatingRecorderService : Service() {
                     removeSettingsPopup()
                     val secInt = st.elapsedSec.toInt()
                     val maxInt = st.maxSec.toInt()
-                    recTimerText?.text = String.format("%02d:%02d / %ds", secInt / 60, secInt % 60, maxInt)
+                    recTimerText?.text = String.format(resources.configuration.locales[0], "%02d:%02d / %ds", secInt / 60, secInt % 60, maxInt)
                     val dotBg = recSignalDot?.background as? GradientDrawable
                     dotBg?.setColor(
                         Color.parseColor(if (st.isSignalDetected) "#10B981" else "#64748B")

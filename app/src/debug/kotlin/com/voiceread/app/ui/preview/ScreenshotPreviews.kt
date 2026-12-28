@@ -2,6 +2,7 @@ package com.voiceread.app.ui.preview
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import com.voiceread.app.R
 import com.voiceread.app.data.BookChapterEntity
 import com.voiceread.app.data.BookCharacterEntity
 import com.voiceread.app.data.BookEntity
@@ -9,6 +10,7 @@ import com.voiceread.app.data.VoiceProfileEntity
 import com.voiceread.app.service.ModelDownloadManager
 import com.voiceread.app.service.ModelPackCategory
 import com.voiceread.app.service.ModelPackUiState
+import com.voiceread.app.service.PlaybackHint
 import com.voiceread.app.service.PlaybackUiState
 import com.voiceread.app.service.RecorderUiState
 import com.voiceread.app.ui.screens.BookshelfScreen
@@ -126,8 +128,8 @@ private val sampleVoices = listOf(
 private val samplePacks = listOf(
     ModelPackUiState(
         id = ModelDownloadManager.PACK_TTS_CUSTOM_VITS,
-        title = "专属定制离线引擎 (MeloTTS FP32 · 44.1kHz)",
-        subtitle = "单阶段端到端原生 44.1kHz 直出 · 免参考音频、零重采样损毁，内置温润护耳 DSP 与声学无损变速",
+        titleRes = R.string.pack_custom,
+        subtitleRes = R.string.pack_custom_details,
         category = ModelPackCategory.TTS_CORE,
         sizeLabel = "~183 MB",
         isRequired = true,
@@ -137,8 +139,8 @@ private val samplePacks = listOf(
     ),
     ModelPackUiState(
         id = ModelDownloadManager.PACK_TTS_17B_HQ,
-        title = "旗舰剧场语音引擎 (1.7B · 高还原)",
-        subtitle = "Qwen3-TTS-1.7B-Base (Q4_K_M) + 12Hz Tokenizer (Q8_0) · 还原度与气息细节拉满，建议搭配「缓存本章」享用",
+        titleRes = R.string.pack_flagship,
+        subtitleRes = R.string.pack_flagship_details,
         category = ModelPackCategory.TTS_CORE,
         sizeLabel = "~1.51 GB",
         isRequired = false,
@@ -184,7 +186,7 @@ fun ReaderPaperPreview() {
                 currentVoiceName = "灵动少年主角",
                 currentCharacterColor = 0xFFD97706,
                 currentLineFromCache = true,
-                statusHint = "正在朗读 · 石猴（灵动少年主角 · 离线缓存）"
+                statusHint = PlaybackHint(R.string.reading_voice)
             ),
             themeMode = ReaderThemeMode.MORNING_PAPER,
             chapterCachedCount = 18,
@@ -231,7 +233,7 @@ fun ReaderTheaterPreview() {
                 currentVoiceName = "清亮温婉女声",
                 currentCharacterColor = 0xFF0369A1,
                 currentLineFromCache = true,
-                statusHint = "正在朗读 · 众猴（离线缓存）"
+                statusHint = PlaybackHint(R.string.reading_voice)
             ),
             themeMode = ReaderThemeMode.MORNING_PAPER,
             chapterCachedCount = 8,

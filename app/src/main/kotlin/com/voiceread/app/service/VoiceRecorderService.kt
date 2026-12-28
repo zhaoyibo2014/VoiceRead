@@ -1,5 +1,6 @@
 package com.voiceread.app.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,7 +8,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
@@ -18,10 +21,10 @@ import android.media.projection.MediaProjectionManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import com.voiceread.app.MainActivity
 import com.voiceread.app.R
-import com.voiceread.book.tr
 import com.voiceread.purify.WavCodec
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,8 +43,9 @@ data class RecorderUiState(
     val isSignalDetected: Boolean = false,
     val lastCapturedFilePath: String? = null,
     val lastCapturedSource: String? = null,
+    val errorDetail: String? = null,
     val lastCaptureSilentWarning: Boolean = false,
-    val statusText: String = tr("轻点按钮开始采集声线", "Tap the button to capture a voice")
+    @StringRes val statusRes: Int = R.string.capture_prompt
 )
 
 /**
@@ -100,11 +104,12 @@ class VoiceRecorderService : Service() {
                 .edit().putBoolean(KEY_PREFER_INTERNAL, internal).apply()
         }
 
-        fun consumeCapturedResult(nextStatusText: String = tr("轻点按钮开始采集声线", "Tap the button to capture a voice")) {
+        fun consumeCapturedResult(@StringRes nextStatusRes: Int = R.string.capture_prompt) {
             _state.value = _state.value.copy(
                 lastCapturedFilePath = null,
                 lastCaptureSilentWarning = false,
-                statusText = nextStatusText
+                statusRes = nextStatusRes,
+                errorDetail = null
             )
         }
     }
@@ -138,7 +143,7 @@ class VoiceRecorderService : Service() {
                 if (recording.get()) return START_NOT_STICKY
                 openAppOnFinish = intent.getBooleanExtra(EXTRA_OPEN_APP_ON_FINISH, false)
                 val maxSec = getMaxSeconds(this)
-                startForegroundSafe(false, tr("正在麦克风录声（${maxSec} 秒自动完成，可随时点停止）", "Recording from the microphone (stops after ${maxSec} s, or tap stop)"))
+                startForegroundSafe(false, maxSec)
                 startCaptureThread(internalMode = false, maxSeconds = maxSec)
             }
             ACTION_START_INTERNAL -> {
@@ -152,13 +157,13 @@ class VoiceRecorderService : Service() {
                     return START_NOT_STICKY
                 }
                 val maxSec = getMaxSeconds(this)
-                startForegroundSafe(true, tr("正在纯内录系统音频（${maxSec} 秒自动完成并释放通道）", "Capturing internal audio (stops after ${maxSec} s)"))
+                startForegroundSafe(true, maxSec)
                 val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 mediaProjection = mpm.getMediaProjection(rc, data)?.also {
                     it.registerCallback(projectionCallback, mainHandler)
                 }
                 if (mediaProjection == null) {
-                    _state.value = _state.value.copy(isRecording = false, statusText = tr("内录会话未生效，请重试", "Internal capture didn't start. Try again."))
+                    _state.value = _state.value.copy(isRecording = false, statusRes = R.string.internal_capture_failed)
                     stopSelfClean()
                     return START_NOT_STICKY
                 }
@@ -168,10 +173,19 @@ class VoiceRecorderService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startForegroundSafe(internalMode: Boolean, contentText: String) {
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val st = state.value
+        if (st.isRecording) startForegroundSafe(st.isInternalMode, st.maxSec.toInt())
+    }
+
+    private fun startForegroundSafe(internalMode: Boolean, maxSec: Int) {
+        val contentText = getString(
+            if (internalMode) R.string.recording_internal_notice else R.string.recording_mic_notice, maxSec
+        )
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, tr("声阅录声助手", "VoiceRead recorder"), NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_ID, getString(R.string.recorder_channel), NotificationManager.IMPORTANCE_LOW)
         )
         val openPi = PendingIntent.getActivity(
             this, 0,
@@ -188,12 +202,12 @@ class VoiceRecorderService : Service() {
         )
 
         val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(if (internalMode) tr("声阅 · 手机内录进行中", "VoiceRead · capturing internal audio") else tr("声阅 · 麦克风录声中", "VoiceRead · recording from microphone"))
+            .setContentTitle(if (internalMode) getString(R.string.recording_internal) else getString(R.string.recording_mic))
             .setContentText(contentText)
             .setSmallIcon(R.drawable.ic_tile_mic)
             .setContentIntent(openPi)
-            .addAction(0, tr("完成提取", "Finish"), stopPi)
-            .addAction(0, tr("取消", "Cancel"), cancelPi)
+            .addAction(0, getString(R.string.finish), stopPi)
+            .addAction(0, getString(R.string.cancel), cancelPi)
             .setOngoing(true)
             .build()
 
@@ -213,18 +227,21 @@ class VoiceRecorderService : Service() {
             isInternalMode = internalMode,
             elapsedSec = 0f,
             maxSec = maxSeconds.toFloat(),
-            statusText = if (internalMode) tr("正在内录系统音频，请播放目标视频…", "Capturing internal audio. Play your clip now…") else tr("正在麦克风录声，请自然朗读…", "Recording. Speak naturally…")
+            statusRes = if (internalMode) R.string.recording_internal_hint else R.string.recording_mic_hint
         )
 
         Thread({
             var audioRecord: AudioRecord? = null
             try {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    error(getString(R.string.microphone_permission))
+                }
                 val minBuf = AudioRecord.getMinBufferSize(
                     SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
                 )
                 val bufSize = maxOf(minBuf * 2, 8192)
                 audioRecord = if (internalMode) {
-                    val proj = mediaProjection ?: error(tr("内录通道不可用", "Internal capture is unavailable"))
+                    val proj = mediaProjection ?: error(getString(R.string.internal_unavailable))
                     val cfg = AudioPlaybackCaptureConfiguration.Builder(proj)
                         .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                         .addMatchingUsage(AudioAttributes.USAGE_GAME)
@@ -251,7 +268,7 @@ class VoiceRecorderService : Service() {
                 }
 
                 if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
-                    error(tr("录音通道初始化失败", "Couldn't start recording"))
+                    error(getString(R.string.recording_unavailable))
                 }
 
                 val maxSamples = SAMPLE_RATE * maxSeconds
@@ -297,7 +314,7 @@ class VoiceRecorderService : Service() {
                     _state.value = RecorderUiState(
                         isInternalMode = internalMode,
                         maxSec = maxSeconds.toFloat(),
-                        statusText = tr("已取消录制", "Recording cancelled")
+                        statusRes = R.string.recording_cancelled
                     )
                 } else {
                     val tempDir = File(cacheDir, "raw_captures").apply { mkdirs() }
@@ -312,11 +329,11 @@ class VoiceRecorderService : Service() {
                         lastCapturedFilePath = if (isSilent) null else outWav.absolutePath,
                         lastCapturedSource = if (internalMode) "INTERNAL" else "MIC",
                         lastCaptureSilentWarning = isSilent,
-                        statusText = if (isSilent) {
-                            if (internalMode) tr("未捕获到音频信号，当前应用可能限制内录，可左滑切换「麦克风」或「导入文件」", "No audio captured. That app may block capture. Swipe to “Microphone” or “Import file”.")
-                            else tr("未检测到声音，请调大音量或靠近麦克风重试", "No sound detected. Turn the volume up or move closer to the mic.")
+                        statusRes = if (isSilent) {
+                            if (internalMode) R.string.internal_silent
+                            else R.string.microphone_silent
                         } else {
-                            tr("采集完成，正在提取纯净声线…", "Captured. Extracting the voice…")
+                            R.string.recording_complete
                         }
                     )
                     if (!isSilent && openAppOnFinish) {
@@ -333,7 +350,8 @@ class VoiceRecorderService : Service() {
                 _state.value = RecorderUiState(
                     isInternalMode = internalMode,
                     maxSec = maxSeconds.toFloat(),
-                    statusText = tr("录制失败：${t.message}", "Recording failed: ${t.message}")
+                    errorDetail = t.message ?: t.javaClass.simpleName,
+                    statusRes = R.string.recording_failed
                 )
             } finally {
                 recording.set(false)

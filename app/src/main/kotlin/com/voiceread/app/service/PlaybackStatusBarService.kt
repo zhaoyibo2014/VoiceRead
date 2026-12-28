@@ -7,13 +7,14 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.IBinder
 import com.voiceread.app.MainActivity
+import com.voiceread.app.R
 import com.voiceread.app.VoiceReadApp
-import com.voiceread.book.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -65,6 +66,11 @@ class PlaybackStatusBarService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        syncWithState(appInstance.playbackController.state.value)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -124,10 +130,10 @@ class PlaybackStatusBarService : Service() {
     private fun updateMediaSession(st: PlaybackUiState) {
         val session = mediaSession ?: return
         val meta = MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, st.bookTitle.ifBlank { tr("声阅听书", "VoiceRead playback") })
+            .putString(MediaMetadata.METADATA_KEY_TITLE, st.bookTitle.ifBlank { getString(R.string.playback_title) })
             .putString(
                 MediaMetadata.METADATA_KEY_ARTIST,
-                st.chapterTitle.ifBlank { st.currentVoiceName.ifBlank { tr("离线专属引擎", "Offline engine") } }
+                st.chapterTitle.ifBlank { st.voiceLabel(this).ifBlank { getString(R.string.playback_offline_engine) } }
             )
             .build()
         session.setMetadata(meta)
@@ -151,7 +157,7 @@ class PlaybackStatusBarService : Service() {
         runCatching {
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, tr("声阅有声播控", "VoiceRead playback controls"), NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(CHANNEL_ID, getString(R.string.playback_channel), NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false)
                     setSound(null, null)
                 }
@@ -175,11 +181,11 @@ class PlaybackStatusBarService : Service() {
                 toggleIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val title = st.bookTitle.ifBlank { tr("声阅听书", "VoiceRead playback") }
-            val statePrefix = if (st.isPlaying) tr("正在朗读", "Reading") else tr("已暂停", "Paused")
-            val subText = st.chapterTitle.ifBlank { st.currentVoiceName.ifBlank { tr("端侧离线朗读", "Offline reading") } }
+            val title = st.bookTitle.ifBlank { getString(R.string.playback_title) }
+            val statePrefix = if (st.isPlaying) getString(R.string.reading) else getString(R.string.paused)
+            val subText = st.chapterTitle.ifBlank { st.voiceLabel(this).ifBlank { getString(R.string.offline_reading) } }
             val toggleIcon = if (st.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-            val toggleLabel = if (st.isPlaying) tr("暂停", "Pause") else tr("继续", "Resume")
+            val toggleLabel = if (st.isPlaying) getString(R.string.pause) else getString(R.string.resume)
 
             val builder = Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(if (st.isPlaying) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause)

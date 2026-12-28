@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tts_audiobook">聲閱有聲劇</string>
+    <string name="tts_channel">聲閱有聲朗讀</string>
+    <string name="tts_reading">正在朗讀 · %1$s</string>
+    <string name="tts_offline">端側離線多人演播進行中</string>
+    <string name="tts_vits_not_loaded">定製 VITS 語音引擎尚未載入</string>
+    <string name="tts_fast_not_loaded">極速語音引擎尚未載入</string>
+    <string name="tts_model_not_loaded">TTS 模型尚未載入</string>
+    <string name="tts_synthesis_error">合成異常</string>
+    <string name="tts_caching">快取 · %1$s</string>
+</resources>

@@ -3,7 +3,7 @@ package com.voiceread.tts
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
-import com.voiceread.book.tr
+import com.voiceread.book.CoreText
 import java.util.logging.Level
 import java.util.logging.Logger
 import com.voiceread.tts.g2p.MeloChineseG2P
@@ -98,7 +98,7 @@ internal class CustomVitsWithBertEngine private constructor(
             val bertFile = resolveBertModelFile(root)
             val vitsFile = resolveVitsModelFile(root)
             if (bertFile == null || vitsFile == null) {
-                lastError = tr("真 BERT 引擎缺少 bert_zh_int8.onnx 或 VITS ONNX 权重", "True-BERT engine is missing bert_zh_int8.onnx or the VITS ONNX weights")
+                lastError = CoreText.BERT_MISSING.text()
                 log.severe(lastError)
                 return null
             }
@@ -145,7 +145,7 @@ internal class CustomVitsWithBertEngine private constructor(
                 )
                 CustomVitsWithBertEngine(root, g2p, env, bertSess!!, vitsSess!!, sr, nSpk)
             } catch (t: Throwable) {
-                lastError = t.message ?: tr("真 BERT VITS 引擎初始化失败", "True-BERT VITS engine failed to start")
+                lastError = t.message ?: CoreText.BERT_INIT_FAILED.text()
                 log.log(Level.SEVERE, "CustomVitsWithBert load failed", t)
                 runCatching { bertSess?.close() }
                 runCatching { vitsSess?.close() }
@@ -305,7 +305,7 @@ internal class CustomVitsWithBertEngine private constructor(
             0
         } catch (t: Throwable) {
             if (cancelFlag.get()) return -5
-            lastError = t.message ?: tr("真 BERT VITS 合成异常", "True-BERT VITS synthesis error")
+            lastError = t.message ?: CoreText.BERT_SYNTHESIS_FAILED.text()
             log.log(Level.SEVERE, "CustomVitsWithBert synthesize failed", t)
             -2
         }

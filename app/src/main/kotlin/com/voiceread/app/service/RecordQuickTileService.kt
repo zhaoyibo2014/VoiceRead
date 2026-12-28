@@ -8,7 +8,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.core.content.ContextCompat
 import com.voiceread.app.MainActivity
-import com.voiceread.book.tr
+import com.voiceread.app.R
 
 /**
  * 系统控制中心快捷开关磁贴：零屏捕权限，下拉一键开启/关闭声阅悬浮球。
@@ -19,7 +19,7 @@ class RecordQuickTileService : TileService() {
         val active = FloatingRecorderService.isOverlayRunning.value || VoiceRecorderService.state.value.isRecording
         qsTile?.apply {
             state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-            subtitle = if (active) tr("点击关闭悬浮球", "Tap to close recorder") else tr("开启悬浮球录声", "Open floating recorder")
+            subtitle = if (active) getString(R.string.tile_close) else getString(R.string.tile_open)
             updateTile()
         }
     }
@@ -30,7 +30,7 @@ class RecordQuickTileService : TileService() {
             startService(Intent(this, FloatingRecorderService::class.java).setAction(FloatingRecorderService.ACTION_HIDE))
             qsTile?.apply {
                 state = Tile.STATE_INACTIVE
-                subtitle = tr("开启悬浮球录声", "Open floating recorder")
+                subtitle = getString(R.string.tile_open)
                 updateTile()
             }
             return
@@ -43,7 +43,7 @@ class RecordQuickTileService : TileService() {
             )
             qsTile?.apply {
                 state = Tile.STATE_ACTIVE
-                subtitle = tr("点击关闭悬浮球", "Tap to close recorder")
+                subtitle = getString(R.string.tile_close)
                 updateTile()
             }
         } else {
@@ -58,7 +58,8 @@ class RecordQuickTileService : TileService() {
                 )
                 startActivityAndCollapse(pi)
             } else {
-                @Suppress("DEPRECATION")
+                // The PendingIntent overload is unavailable before API 34.
+                @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
                 startActivityAndCollapse(open)
             }
         }

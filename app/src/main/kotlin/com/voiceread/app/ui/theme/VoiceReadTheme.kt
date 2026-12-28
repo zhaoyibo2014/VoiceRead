@@ -1,5 +1,6 @@
 package com.voiceread.app.ui.theme
 
+import androidx.annotation.StringRes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -10,15 +11,14 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.voiceread.book.tr
+import com.voiceread.app.R
 
-enum class ReaderThemeMode(val displayName: String) {
-    MORNING_PAPER(tr("暖润纸感", "Warm paper")),
-    WARM_PARCHMENT(tr("复古羊皮", "Parchment")),
-    OBSIDIAN_NIGHT(tr("极夜墨黑", "Night"))
+enum class ReaderThemeMode(@StringRes val nameRes: Int) {
+    MORNING_PAPER(R.string.theme_paper),
+    WARM_PARCHMENT(R.string.theme_parchment),
+    OBSIDIAN_NIGHT(R.string.theme_night)
 }
 
 @Immutable
@@ -91,36 +91,30 @@ val LocalVoiceReadColors = staticCompositionLocalOf { MorningPaperColors }
 
 private val EditorialTypography = Typography(
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         letterSpacing = (-0.5).sp
     ),
     titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 19.sp,
         letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.5.sp
     ),
     bodyLarge = TextStyle(
-        fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.Normal,
         fontSize = 17.sp,
         lineHeight = 29.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 21.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         letterSpacing = 0.2.sp

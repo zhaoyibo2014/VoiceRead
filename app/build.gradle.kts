@@ -14,6 +14,8 @@ android {
         applicationId = "com.voiceread.app"
         minSdk = 29
         targetSdk = 35
+        // Keep dependency translations from selecting a language the reader does not support.
+        resourceConfigurations += listOf("en", "zh", "b+zh+Hant", "ja", "ko", "es")
         versionCode = 6
         versionName = "1.0.0-alpha6"
         ndk {

@@ -35,14 +35,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voiceread.app.R
 import com.voiceread.app.data.BookEntity
 import com.voiceread.app.ui.components.EditorialBookCover
 import com.voiceread.app.ui.theme.LocalVoiceReadColors
-import com.voiceread.book.tr
 
 @Composable
 fun BookshelfScreen(
@@ -69,16 +71,16 @@ fun BookshelfScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(
-                    text = tr("声阅", "VoiceRead"),
+                    text = stringResource(R.string.app_name),
                     color = colors.textPrimary,
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.8).sp
                 )
                 Text(
-                    text = tr("端侧离线 · 多人有声剧书架", "Offline · multi-voice audiobook library"),
+                    text = stringResource(R.string.library_tagline),
                     color = colors.textSecondary,
                     fontSize = 12.5.sp
                 )
@@ -94,7 +96,7 @@ fun BookshelfScreen(
                 ) {
                     Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text(tr("导入书籍", "Import book"), color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.import_book), color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -117,7 +119,7 @@ fun BookshelfScreen(
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = importStatus.ifBlank { tr("正在流式建章并自动扫描全书主要人物…", "Indexing chapters and scanning characters…") },
+                        text = importStatus.ifBlank { stringResource(R.string.indexing_library) },
                         color = colors.accent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
@@ -155,14 +157,14 @@ fun BookshelfScreen(
                     }
                     Spacer(Modifier.height(18.dp))
                     Text(
-                        text = tr("你的私人有声书架还是空的", "Your library is empty"),
+                        text = stringResource(R.string.library_empty),
                         color = colors.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = tr("支持导入本地 EPUB 或超大 TXT 小说（自动识别 GBK / UTF-8），导入后 2 秒内自动拆解主要人物并搭配你刻录的声线", "Import a local EPUB or a large TXT novel (GBK / UTF-8 detected automatically). Main characters are found within seconds and matched to the voices you have saved."),
+                        text = stringResource(R.string.library_empty_hint),
                         color = colors.textSecondary,
                         fontSize = 13.5.sp,
                         lineHeight = 21.sp
@@ -174,7 +176,7 @@ fun BookshelfScreen(
                         modifier = Modifier.clickable(onClick = onImportBookClick)
                     ) {
                         Text(
-                            text = tr("导入第一本 EPUB / TXT", "Import your first EPUB / TXT"),
+                            text = stringResource(R.string.import_first_book),
                             color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -250,14 +252,14 @@ private fun BookCardRow(
                     IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
                         Icon(
                             Icons.Rounded.DeleteOutline,
-                            contentDescription = tr("删除书籍", "Delete book"),
+                            contentDescription = stringResource(R.string.delete_book),
                             tint = colors.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
                 Text(
-                    text = tr("${book.author} · ${book.format} · 共 ${book.totalChapters} 章", "${book.author} · ${book.format} · ${book.totalChapters} chapters"),
+                    text = pluralStringResource(R.plurals.book_metadata, book.totalChapters, book.author, book.format, book.totalChapters),
                     color = colors.textSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -291,7 +293,7 @@ private fun BookCardRow(
                             Icon(Icons.Rounded.Groups, null, tint = colors.accent, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = tr("配音 Top-${book.castTopX}", "Cast Top-${book.castTopX}"),
+                                text = stringResource(R.string.book_cast, book.castTopX),
                                 color = colors.accent,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -299,7 +301,7 @@ private fun BookCardRow(
                         }
                     }
                     Text(
-                        text = tr("第 ${book.lastChapterIndex + 1} 章", "Chapter ${book.lastChapterIndex + 1}"),
+                        text = stringResource(R.string.chapter, book.lastChapterIndex + 1),
                         color = colors.textSecondary,
                         fontSize = 11.5.sp
                     )

@@ -40,14 +40,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voiceread.app.R
 import com.voiceread.app.service.ModelDownloadManager
 import com.voiceread.app.service.ModelPackCategory
 import com.voiceread.app.service.ModelPackUiState
 import com.voiceread.app.ui.theme.LocalVoiceReadColors
-import com.voiceread.book.tr
 
 /**
  * 本地离线模型按需下载中心 + 四进程内存守护仪表盘。
@@ -88,14 +91,14 @@ fun ModelHubScreen(
         item {
             Column {
                 Text(
-                    text = tr("本地模型与内存守护", "Models & memory"),
+                    text = stringResource(R.string.models_title),
                     color = colors.textPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.5).sp
                 )
                 Text(
-                    text = tr("应用本体极致轻小 · 模型按需下载一次后永久断网离线运行", "Tiny app · download a model once, then run offline forever"),
+                    text = stringResource(R.string.models_tagline),
                     color = colors.textSecondary,
                     fontSize = 12.sp
                 )
@@ -114,22 +117,22 @@ fun ModelHubScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Memory, null, tint = colors.accent, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(tr("多进程零残留内存状态", "Multi-process memory status"), color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.memory_status), color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(10.dp))
-                    val activeTierLabel = ModelDownloadManager.displayNameForEngine(activeTtsEngineId)
+                    val activeTierLabel = stringResource(ModelDownloadManager.engineNameRes(activeTtsEngineId))
                     val cacheLabel = if (audioCacheBytes < 1024L * 1024L) {
                         if (audioCacheBytes == 0L) "0 MB" else "${(audioCacheBytes / 1024L).coerceAtLeast(1L)} KB"
                     } else {
-                        String.format("%.1f MB", audioCacheBytes / (1024.0 * 1024.0))
+                        String.format(LocalConfiguration.current.locales[0], "%.1f MB", audioCacheBytes / (1024.0 * 1024.0))
                     }
-                    MemoryRow(tr("主阅读器进程 (:main)", "Reader (:main)"), "${mainPssMb} MB", Color(0xFF10B981))
-                    MemoryRow(tr("当前朗读引擎档位", "Active speech engine"), activeTierLabel, colors.accent)
-                    MemoryRow(tr("声线净化子进程 (:purify)", "Voice cleanup (:purify)"), tr("0 MB (刻录完已物理销毁)", "0 MB (stopped after use)"), Color(0xFF10B981))
-                    MemoryRow(tr("AI 导演子进程 (:director)", "AI director (:director)"), tr("0 MB (分析完即销毁)", "0 MB (stopped after use)"), Color(0xFF10B981))
+                    MemoryRow(stringResource(R.string.process_main), "${mainPssMb} MB", Color(0xFF10B981))
+                    MemoryRow(stringResource(R.string.active_engine), activeTierLabel, colors.accent)
+                    MemoryRow(stringResource(R.string.process_cleanup), stringResource(R.string.cleanup_stopped), Color(0xFF10B981))
+                    MemoryRow(stringResource(R.string.process_director), stringResource(R.string.director_stopped), Color(0xFF10B981))
                     MemoryRow(
-                        tr("离线朗读进程 (:tts)", "Speech engine (:tts)"),
-                        if (ttsProcessAlive) tr("运行中 (暂停60s自动销毁)", "Running (stops 60 s after pause)") else tr("0 MB (已休眠卸载)", "0 MB (unloaded)"),
+                        stringResource(R.string.process_tts),
+                        if (ttsProcessAlive) stringResource(R.string.engine_running) else stringResource(R.string.engine_unloaded),
                         if (ttsProcessAlive) Color(0xFFF59E0B) else Color(0xFF10B981)
                     )
                     Row(
@@ -139,7 +142,7 @@ fun ModelHubScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(tr("本地章节音频缓存", "Chapter audio cache"), color = colors.textSecondary, fontSize = 12.5.sp)
+                        Text(stringResource(R.string.chapter_cache), color = colors.textSecondary, fontSize = 12.5.sp)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(cacheLabel, color = colors.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                             if (audioCacheBytes > 0L) {
@@ -150,7 +153,7 @@ fun ModelHubScreen(
                                     modifier = Modifier.clickable(onClick = onClearAudioCache)
                                 ) {
                                     Text(
-                                        text = tr("清理", "Clear"),
+                                        text = stringResource(R.string.clear),
                                         color = colors.accent,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -176,7 +179,7 @@ fun ModelHubScreen(
                             ) {
                                 Icon(Icons.Rounded.CleaningServices, null, tint = colors.accent, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(tr("立即销毁 :tts 进程释放推理内存", "Stop the speech engine and free memory"), color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.stop_engine), color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -197,8 +200,8 @@ fun ModelHubScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(tr("启用国内加速镜像源", "Use China mirror"), color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text(tr("国内网络拉取缓慢时开启，支持断点续传", "Turn on if downloads are slow from mainland China. Downloads can resume."), color = colors.textSecondary, fontSize = 11.5.sp)
+                        Text(stringResource(R.string.use_mirror), color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.mirror_hint), color = colors.textSecondary, fontSize = 11.5.sp)
                     }
                     Switch(
                         checked = useMirror,
@@ -235,8 +238,12 @@ private fun MemoryRow(name: String, value: String, valueColor: Color) {
             .padding(vertical = 3.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(name, color = colors.textSecondary, fontSize = 12.5.sp)
-        Text(value, color = valueColor, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        Text(name, color = colors.textSecondary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            value, color = valueColor, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f), textAlign = TextAlign.End
+        )
     }
 }
 
@@ -259,14 +266,14 @@ private fun ModelPackCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(pack.title, color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(pack.titleRes), modifier = Modifier.weight(1f, fill = false), color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.width(6.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = if (pack.isRequired) colors.accentSoft else colors.surfaceElevated
                         ) {
                             Text(
-                                text = if (pack.isRequired) tr("核心", "Core") else tr("可选", "Optional"),
+                                text = if (pack.isRequired) stringResource(R.string.core) else stringResource(R.string.optional),
                                 color = if (pack.isRequired) colors.accent else colors.textSecondary,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -275,7 +282,7 @@ private fun ModelPackCard(
                         }
                     }
                     Spacer(Modifier.height(3.dp))
-                    Text(pack.subtitle, color = colors.textSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+                    Text(stringResource(pack.subtitleRes), color = colors.textSecondary, fontSize = 12.sp, lineHeight = 17.sp)
                 }
             }
 
@@ -293,7 +300,7 @@ private fun ModelPackCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = tr("正在断点续传下载 ${(pack.progress * 100).toInt()}% (${pack.sizeLabel})", "Downloading ${(pack.progress * 100).toInt()}% (${pack.sizeLabel})"),
+                    text = stringResource(R.string.downloading, (pack.progress * 100).toInt(), pack.sizeLabel),
                     color = colors.accent,
                     fontSize = 11.5.sp
                 )
@@ -304,7 +311,7 @@ private fun ModelPackCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = pack.error ?: tr("大小 ${pack.sizeLabel}", "Size ${pack.sizeLabel}"),
+                        text = pack.error ?: stringResource(R.string.pack_size, pack.sizeLabel),
                         color = if (pack.error != null) Color(0xFFDC2626) else colors.textSecondary,
                         fontSize = 12.sp,
                         modifier = Modifier.weight(1f)
@@ -315,7 +322,7 @@ private fun ModelPackCard(
                                 if (isActiveEngine) {
                                     Icon(Icons.Rounded.CheckCircle, null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text(tr("当前启用", "Active"), color = Color(0xFF10B981), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(R.string.active), color = Color(0xFF10B981), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                 } else {
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
@@ -323,7 +330,7 @@ private fun ModelPackCard(
                                         modifier = Modifier.clickable(onClick = onSelectEngine)
                                     ) {
                                         Text(
-                                            text = tr("切换使用", "Use"),
+                                            text = stringResource(R.string.use_model),
                                             color = colors.accent,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -334,10 +341,10 @@ private fun ModelPackCard(
                             } else {
                                 Icon(Icons.Rounded.CheckCircle, null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(tr("已离线就绪", "Ready offline"), color = Color(0xFF10B981), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.ready_offline), color = Color(0xFF10B981), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                             }
                             IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Rounded.DeleteOutline, tr("清理模型", "Delete"), tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.delete_model), tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                             }
                         }
                     } else {
@@ -358,7 +365,7 @@ private fun ModelPackCard(
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    if (pack.isLocalImportOnly) tr("导入 ZIP", "Import ZIP") else tr("下载", "Download"),
+                                    if (pack.isLocalImportOnly) stringResource(R.string.import_zip) else stringResource(R.string.download),
                                     color = Color.White,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold

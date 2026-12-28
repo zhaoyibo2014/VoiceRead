@@ -20,14 +20,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.List
@@ -61,13 +61,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voiceread.app.R
 import com.voiceread.app.data.BookChapterEntity
 import com.voiceread.app.data.BookCharacterEntity
 import com.voiceread.app.data.BookEntity
@@ -77,9 +81,10 @@ import com.voiceread.app.service.TtsPlaybackController
 import com.voiceread.app.ui.components.FluidWaveformBars
 import com.voiceread.app.ui.theme.LocalVoiceReadColors
 import com.voiceread.app.ui.theme.ReaderThemeMode
-import com.voiceread.book.tr
 import com.voiceread.cast.ScriptLine
 import com.voiceread.tts.DspPreset
+import java.text.NumberFormat
+import java.util.Locale
 
 /**
  * 纯原生 Jetpack Compose 双态阅读器（零 WebView · 60/120fps 丝滑）：
@@ -138,7 +143,7 @@ fun ReaderScreen(
         }
     }
 
-    val currentChapterTitle = chapters.getOrNull(currentChapterIndex)?.title ?: tr("第 ${currentChapterIndex + 1} 章", "Chapter ${currentChapterIndex + 1}")
+    val currentChapterTitle = chapters.getOrNull(currentChapterIndex)?.title ?: stringResource(R.string.chapter, currentChapterIndex + 1)
 
     Box(
         modifier = Modifier
@@ -156,7 +161,7 @@ fun ReaderScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         Icons.AutoMirrored.Rounded.ArrowBack,
-                        tr("返回书架", "Back to library"),
+                        stringResource(R.string.back_to_library),
                         tint = if (theaterMode) Color.White else colors.textPrimary
                     )
                 }
@@ -170,7 +175,7 @@ fun ReaderScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = tr("${book.title} · Top-${book.castTopX} 多人演播", "${book.title} · Top-${book.castTopX} multi-voice"),
+                        text = stringResource(R.string.reader_cast, book.title, book.castTopX),
                         color = if (theaterMode) Color(0xFF94A3B8) else colors.textSecondary,
                         fontSize = 11.5.sp
                     )
@@ -196,7 +201,7 @@ fun ReaderScreen(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = if (theaterMode) tr("伴读", "Read") else tr("剧场", "Theater"),
+                            text = if (theaterMode) stringResource(R.string.read) else stringResource(R.string.theater),
                             color = if (theaterMode) Color(0xFFA5B4FC) else colors.accent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
@@ -206,7 +211,7 @@ fun ReaderScreen(
                 IconButton(onClick = onOpenCastMapping) {
                     Icon(
                         Icons.Rounded.Groups,
-                        tr("角色配音台", "Cast"),
+                        stringResource(R.string.cast),
                         tint = if (theaterMode) Color.White else colors.textPrimary
                     )
                 }
@@ -238,7 +243,6 @@ fun ReaderScreen(
                             Text(
                                 text = currentChapterTitle,
                                 color = colors.textPrimary,
-                                fontFamily = FontFamily.Serif,
                                 fontSize = (fontSizeSp + 4f).sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(bottom = 12.dp)
@@ -287,7 +291,6 @@ fun ReaderScreen(
                                             Text(
                                                 text = if (line.isDialogue) "“${line.text}”" else line.text,
                                                 color = colors.textPrimary,
-                                                fontFamily = FontFamily.Serif,
                                                 fontSize = fontSizeSp.sp,
                                                 lineHeight = (fontSizeSp * 1.65f).sp
                                             )
@@ -314,7 +317,7 @@ fun ReaderScreen(
                                             }
                                         ) {
                                             Text(
-                                                text = tr("▶ 从此句听", "▶ Play from here"),
+                                                text = stringResource(R.string.play_from_here),
                                                 color = Color.White,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
@@ -330,7 +333,7 @@ fun ReaderScreen(
                                             }
                                         ) {
                                             Text(
-                                                text = tr("🎭 换说话人 (${line.characterName})", "🎭 Change speaker (${line.characterName})"),
+                                                text = stringResource(R.string.change_speaker, line.characterName),
                                                 color = colors.textPrimary,
                                                 fontSize = 12.sp,
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -354,7 +357,7 @@ fun ReaderScreen(
                                         color = colors.surfaceElevated,
                                         modifier = Modifier.clickable { onSelectChapter(currentChapterIndex - 1) }
                                     ) {
-                                        Text(tr("← 上一章", "← Previous"), color = colors.textPrimary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                                        Text(stringResource(R.string.previous), color = colors.textPrimary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                                     }
                                 } else Spacer(Modifier.width(1.dp))
                                 if (currentChapterIndex + 1 < chapters.size) {
@@ -363,7 +366,7 @@ fun ReaderScreen(
                                         color = colors.accentSoft,
                                         modifier = Modifier.clickable { onSelectChapter(currentChapterIndex + 1) }
                                     ) {
-                                        Text(tr("下一章 →", "Next →"), color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                                        Text(stringResource(R.string.next), color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                                     }
                                 }
                             }
@@ -392,8 +395,8 @@ fun ReaderScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = playback.statusHint.ifBlank {
-                                tr("离线引擎 · ${ModelDownloadManager.shortLabelForEngine(activeTtsEngineId)}", "Engine · ${ModelDownloadManager.shortLabelForEngine(activeTtsEngineId)}")
+                            text = playback.statusLabel(LocalContext.current).ifBlank {
+                                stringResource(R.string.engine_label, stringResource(ModelDownloadManager.engineShortNameRes(activeTtsEngineId)))
                             },
                             color = if (theaterMode) Color(0xFFA5B4FC) else colors.accent,
                             fontSize = 11.5.sp,
@@ -413,10 +416,10 @@ fun ReaderScreen(
                             else -> if (theaterMode) Color(0xFFA5B4FC) else colors.accent
                         }
                         val pillText = when {
-                            isPrecachingThisChapter -> tr("缓存中 ${playback.precacheDone}/${playback.precacheTotal}", "Caching ${playback.precacheDone}/${playback.precacheTotal}")
-                            isChapterFullyCached -> tr("已缓存", "Cached")
-                            chapterCachedCount > 0 -> tr("缓存 $chapterCachedCount/${scriptLines.size}", "Cached $chapterCachedCount/${scriptLines.size}")
-                            else -> tr("缓存本章", "Cache chapter")
+                            isPrecachingThisChapter -> stringResource(R.string.caching_progress, playback.precacheDone, playback.precacheTotal)
+                            isChapterFullyCached -> stringResource(R.string.cached)
+                            chapterCachedCount > 0 -> stringResource(R.string.cached_progress, chapterCachedCount, scriptLines.size)
+                            else -> stringResource(R.string.cache_chapter)
                         }
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -456,13 +459,13 @@ fun ReaderScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = { showTocSheet = true }) {
-                            Icon(Icons.AutoMirrored.Rounded.List, tr("目录", "Contents"), tint = if (theaterMode) Color.White else colors.textPrimary)
+                            Icon(Icons.AutoMirrored.Rounded.List, stringResource(R.string.contents), tint = if (theaterMode) Color.White else colors.textPrimary)
                         }
                         IconButton(
                             enabled = currentChapterIndex > 0,
                             onClick = { onSelectChapter(currentChapterIndex - 1) }
                         ) {
-                            Icon(Icons.Rounded.SkipPrevious, tr("上一章", "Previous chapter"), tint = if (theaterMode) Color.White else colors.textPrimary)
+                            Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.previous_chapter), tint = if (theaterMode) Color.White else colors.textPrimary)
                         }
                         Box(
                             modifier = Modifier
@@ -484,7 +487,7 @@ fun ReaderScreen(
                         ) {
                             Icon(
                                 if (isCurrentBookPlaying && playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = tr("播放/暂停", "Play/Pause"),
+                                contentDescription = stringResource(R.string.play_pause_action),
                                 tint = Color.White,
                                 modifier = Modifier.size(26.dp)
                             )
@@ -493,10 +496,10 @@ fun ReaderScreen(
                             enabled = currentChapterIndex + 1 < chapters.size,
                             onClick = { onSelectChapter(currentChapterIndex + 1) }
                         ) {
-                            Icon(Icons.Rounded.SkipNext, tr("下一章", "Next chapter"), tint = if (theaterMode) Color.White else colors.textPrimary)
+                            Icon(Icons.Rounded.SkipNext, stringResource(R.string.next_chapter), tint = if (theaterMode) Color.White else colors.textPrimary)
                         }
                         IconButton(onClick = { showTuneSheet = true }) {
-                            Icon(Icons.Rounded.Tune, tr("排版与语种", "Display & language"), tint = if (theaterMode) Color.White else colors.textPrimary)
+                            Icon(Icons.Rounded.Tune, stringResource(R.string.display_language), tint = if (theaterMode) Color.White else colors.textPrimary)
                         }
                     }
                 }
@@ -508,7 +511,7 @@ fun ReaderScreen(
     if (showTocSheet) {
         ModalBottomSheet(onDismissRequest = { showTocSheet = false }, containerColor = colors.surface) {
             Column(modifier = Modifier.fillMaxHeight(0.75f).padding(horizontal = 20.dp)) {
-                Text(tr("目录（共 ${chapters.size} 章）", "Contents (${chapters.size} chapters)"), color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(pluralStringResource(R.plurals.chapter_list, chapters.size, chapters.size), color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 val tocState = rememberLazyListState(initialFirstVisibleItemIndex = currentChapterIndex.coerceAtLeast(0))
                 LazyColumn(state = tocState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -551,7 +554,7 @@ fun ReaderScreen(
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(tr("阅读质感与朗读语种", "Display & reading language"), color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.display_settings), color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ReaderThemeMode.entries.forEach { m ->
                         val sel = m == themeMode
@@ -563,7 +566,7 @@ fun ReaderScreen(
                                 .clickable { onChangeTheme(m) }
                         ) {
                             Text(
-                                text = m.displayName,
+                                text = stringResource(m.nameRes),
                                 color = if (sel) Color.White else colors.textPrimary,
                                 fontSize = 13.sp,
                                 textAlign = TextAlign.Center,
@@ -577,7 +580,7 @@ fun ReaderScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(tr("正文字号 (${fontSizeSp.toInt()}sp)", "Text size (${fontSizeSp.toInt()}sp)"), color = colors.textPrimary, fontSize = 14.sp)
+                    Text(stringResource(R.string.text_size, fontSizeSp.toInt()), color = colors.textPrimary, fontSize = 14.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -592,7 +595,7 @@ fun ReaderScreen(
                     }
                 }
                 if (downloadedEngines.isNotEmpty()) {
-                    Text(tr("离线朗读引擎", "Speech engine"), color = colors.textSecondary, fontSize = 12.sp)
+                    Text(stringResource(R.string.speech_engine), color = colors.textSecondary, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         downloadedEngines.forEach { (engineId, label) ->
                             val sel = engineId == activeTtsEngineId
@@ -616,11 +619,11 @@ fun ReaderScreen(
                     }
                 }
                 if (activeTtsEngineId == ModelDownloadManager.PACK_TTS_CUSTOM_VITS) {
-                    Text(tr("离线精调原声切换（真 BERT 双女声 · 0ms 瞬切）", "Built-in voices (True-BERT, two female voices · instant switch)"), color = colors.textSecondary, fontSize = 12.sp)
+                    Text(stringResource(R.string.builtin_voices_hint), color = colors.textSecondary, fontSize = 12.sp)
                     val voiceModes = listOf(
-                        -1 to tr("按角色分声", "Per character"),
-                        0 to tr("清润女声", "Clear female"),
-                        1 to tr("温婉女声", "Gentle female")
+                        -1 to stringResource(R.string.per_character),
+                        0 to stringResource(R.string.clear_female),
+                        1 to stringResource(R.string.gentle_female)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         voiceModes.forEach { (mode, label) ->
@@ -644,11 +647,13 @@ fun ReaderScreen(
                         }
                     }
                 }
-                Text(tr("朗读语速（声学时长无损调节）", "Reading speed (lossless duration control)"), color = colors.textSecondary, fontSize = 12.sp)
+                val displayLocale = LocalConfiguration.current.locales[0]
+                val speedFormat = remember(displayLocale) { NumberFormat.getInstance(displayLocale) }
+                Text(stringResource(R.string.speed_settings), color = colors.textSecondary, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     TtsPlaybackController.SUPPORTED_SPEEDS.forEach { spd ->
                         val sel = kotlin.math.abs(playback.playbackSpeed - spd) < 0.03f
-                        val spdLabel = if (spd == 1.0f) "1.0x" else if (spd == 1.25f) "1.25x" else "${spd}x"
+                        val spdLabel = "${speedFormat.format(spd)}×"
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = if (sel) colors.accent else colors.surfaceElevated,
@@ -667,7 +672,7 @@ fun ReaderScreen(
                         }
                     }
                 }
-                Text(tr("听感风格（端侧实时广播级 DSP · 切换即时生效）", "Sound profile (real-time on-device DSP · applies immediately)"), color = colors.textSecondary, fontSize = 12.sp)
+                Text(stringResource(R.string.sound_settings), color = colors.textSecondary, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     DspPreset.entries.forEach { preset ->
                         val sel = playback.dspPresetId == preset.id
@@ -689,12 +694,12 @@ fun ReaderScreen(
                         }
                     }
                 }
-                Text(tr("跨语种朗读语言锁定（Qwen3-TTS 原生支持多语种）", "Reading language lock (Qwen3-TTS is multilingual)"), color = colors.textSecondary, fontSize = 12.sp)
-                val langs = listOf(
-                    "auto" to tr("自动识别", "Auto"), "chinese" to tr("中文", "Chinese"), "english" to "English",
-                    "italian" to "Italiano", "japanese" to "日本語", "korean" to "한국어",
-                    "french" to "Français", "german" to "Deutsch", "spanish" to "Español"
-                )
+                Text(stringResource(R.string.reading_language), color = colors.textSecondary, fontSize = 12.sp)
+                val langs = listOf("auto" to stringResource(R.string.auto_language)) +
+                    listOf(
+                        "chinese" to "zh", "english" to "en", "italian" to "it", "japanese" to "ja",
+                        "korean" to "ko", "french" to "fr", "german" to "de", "spanish" to "es"
+                    ).map { (code, tag) -> code to Locale.forLanguageTag(tag).getDisplayLanguage(displayLocale) }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(langs) { (code, label) ->
                         val sel = playback.languageOverride == code
@@ -725,7 +730,7 @@ fun ReaderScreen(
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp)
             ) {
-                Text(tr("修改这句台词的说话人", "Change who speaks this line"), color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.change_line_speaker), color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 Text("“${line.text}”", color = colors.textSecondary, fontSize = 13.sp, maxLines = 2)
                 Spacer(Modifier.height(12.dp))

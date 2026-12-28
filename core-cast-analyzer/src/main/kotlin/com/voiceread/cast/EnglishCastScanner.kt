@@ -1,7 +1,7 @@
 package com.voiceread.cast
 
 import com.voiceread.book.SentenceSplitter
-import com.voiceread.book.tr
+import com.voiceread.book.CoreText
 
 /**
  * 英文小说的零模型角色与对话归属引擎（与中文版 [FastCastScanner] 并列，由其按书籍文字自动分派）。
@@ -23,7 +23,7 @@ object EnglishCastScanner {
     private const val ID_OTHER_FEMALE = FastCastScanner.ID_OTHER_FEMALE
     private const val MAX_TOP_NAMED = FastCastScanner.MAX_TOP_NAMED
 
-    private val NARRATOR_NAME get() = tr("旁白", "Narrator")
+    private val NARRATOR_NAME get() = CoreText.NARRATOR.fallback()
     private const val UNLISTED_RANK = 500
     private val ID_UNSAFE = Regex("""[^A-Za-z0-9]+""")
 
@@ -230,7 +230,7 @@ object EnglishCastScanner {
                 id = ID_NARRATOR,
                 rankOrder = 0,
                 canonicalName = NARRATOR_NAME,
-                roleSummary = tr("全书叙述、场景与心理描写", "Narration, description and inner thoughts"),
+                roleSummary = CoreText.NARRATOR_DESCRIPTION.fallback(),
                 gender = VoiceGender.NEUTRAL,
                 dialogueCount = 0,
                 chaptersAppeared = chapterCount,
@@ -243,9 +243,9 @@ object EnglishCastScanner {
             val gender = inferGender(name, merged.nearFemale[name] ?: 0, merged.nearMale[name] ?: 0)
             val spread = merged.spread[name]?.size ?: 1
             val summary = when {
-                idx == 0 -> tr("全书对话最多的角色", "Speaks most often in this book")
-                spread > 1 -> tr("在 $spread 章中有台词", "Speaks in $spread chapters")
-                else -> tr("有台词的角色", "Speaking character")
+                idx == 0 -> CoreText.MOST_DIALOGUE.fallback()
+                spread > 1 -> CoreText.SPEAKING_CHAPTERS.fallback(spread)
+                else -> CoreText.SPEAKING_ROLE.fallback()
             }
             result.add(
                 CharacterProfile(
@@ -267,8 +267,8 @@ object EnglishCastScanner {
             CharacterProfile(
                 id = ID_OTHER_MALE,
                 rankOrder = 998,
-                canonicalName = tr("其他男性角色", "Other male characters"),
-                roleSummary = tr("次要男性角色共用此声线", "Minor male characters share this voice"),
+                canonicalName = CoreText.OTHER_MALE.fallback(),
+                roleSummary = CoreText.OTHER_MALE_DESCRIPTION.fallback(),
                 gender = VoiceGender.MALE,
                 dialogueCount = 0,
                 chaptersAppeared = chapterCount,
@@ -280,8 +280,8 @@ object EnglishCastScanner {
             CharacterProfile(
                 id = ID_OTHER_FEMALE,
                 rankOrder = 999,
-                canonicalName = tr("其他女性角色", "Other female characters"),
-                roleSummary = tr("次要女性角色共用此声线", "Minor female characters share this voice"),
+                canonicalName = CoreText.OTHER_FEMALE.fallback(),
+                roleSummary = CoreText.OTHER_FEMALE_DESCRIPTION.fallback(),
                 gender = VoiceGender.FEMALE,
                 dialogueCount = 0,
                 chaptersAppeared = chapterCount,
@@ -390,8 +390,8 @@ object EnglishCastScanner {
             if (clampedX <= 1 || charProfile == null) return ID_NARRATOR to narrator.canonicalName
             if (charProfile.id in activeNamedIds) return charProfile.id to charProfile.canonicalName
             return when (charProfile.gender) {
-                VoiceGender.FEMALE -> ID_OTHER_FEMALE to tr("其他女声(${charProfile.canonicalName})", "Other female (${charProfile.canonicalName})")
-                VoiceGender.MALE -> ID_OTHER_MALE to tr("其他男声(${charProfile.canonicalName})", "Other male (${charProfile.canonicalName})")
+                VoiceGender.FEMALE -> ID_OTHER_FEMALE to CoreText.FEMALE_WITH_NAME.text(charProfile.canonicalName)
+                VoiceGender.MALE -> ID_OTHER_MALE to CoreText.MALE_WITH_NAME.text(charProfile.canonicalName)
                 VoiceGender.NEUTRAL -> ID_NARRATOR to narrator.canonicalName
             }
         }

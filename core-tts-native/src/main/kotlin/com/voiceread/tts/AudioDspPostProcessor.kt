@@ -1,6 +1,6 @@
 package com.voiceread.tts
 
-import com.voiceread.book.tr
+import com.voiceread.book.CoreText
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -24,8 +24,8 @@ import kotlin.math.tanh
  */
 enum class DspPreset(
     val id: String,
-    val displayName: String,
-    val shortDescription: String,
+    private val nameText: CoreText,
+    private val descriptionText: CoreText,
     val hpfHz: Double = 80.0,
     val hpfQ: Double = 0.707,
     val warmthHz: Double = 280.0,
@@ -48,8 +48,8 @@ enum class DspPreset(
 ) {
     WARM_GUARD(
         id = "warm_guard",
-        displayName = tr("温润护耳", "Warm"),
-        shortDescription = tr("默认推荐 · 柔化齿音与高频颗粒，长听不累耳", "Default · softens sibilance for long listening"),
+        nameText = CoreText.DSP_WARM,
+        descriptionText = CoreText.DSP_WARM_DETAILS,
         warmthGainDb = 1.3,
         deessMaxReductionDb = 3.5,
         highShelfHz = 7800.0,
@@ -57,8 +57,8 @@ enum class DspPreset(
     ),
     CLEAR_BRIGHT(
         id = "clear_bright",
-        displayName = tr("清晰明亮", "Bright"),
-        shortDescription = tr("轻度去齿音 · 保留更多明亮度与咬字细节", "Light de-essing · keeps more detail"),
+        nameText = CoreText.DSP_BRIGHT,
+        descriptionText = CoreText.DSP_BRIGHT_DETAILS,
         warmthGainDb = 1.0,
         deessMaxReductionDb = 2.5,
         highShelfHz = 8000.0,
@@ -66,10 +66,13 @@ enum class DspPreset(
     ),
     RAW_BYPASS(
         id = "raw",
-        displayName = tr("原始直出", "Raw"),
-        shortDescription = tr("关闭 EQ 与去齿音 · 仅做 -18 LUFS 响度对齐与防削波", "No EQ or de-essing · loudness levelling only"),
+        nameText = CoreText.DSP_RAW,
+        descriptionText = CoreText.DSP_RAW_DETAILS,
         bypassEqDeess = true
     );
+
+    val displayName: String get() = nameText.text()
+    val shortDescription: String get() = descriptionText.text()
 
     companion object {
         fun fromId(id: String?): DspPreset =

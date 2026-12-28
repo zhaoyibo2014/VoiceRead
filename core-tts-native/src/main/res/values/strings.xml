@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tts_audiobook">VoiceRead audiobook</string>
+    <string name="tts_channel">VoiceRead reading</string>
+    <string name="tts_reading">Reading · %1$s</string>
+    <string name="tts_offline">Offline multi-voice reading in progress</string>
+    <string name="tts_vits_not_loaded">Custom VITS engine not loaded</string>
+    <string name="tts_fast_not_loaded">Fast engine not loaded</string>
+    <string name="tts_model_not_loaded">Speech model not loaded</string>
+    <string name="tts_synthesis_error">Synthesis error</string>
+    <string name="tts_caching">Caching · %1$s</string>
+</resources>

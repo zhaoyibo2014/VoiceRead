@@ -25,6 +25,8 @@
 
 Designed for real daily listening on modern ARM64 Android phones, VoiceRead combines a **slim ~19 MB APK**, **three switchable offline voice-cloning engine tiers**, **local chapter WAV caching & one-tap chapter pre-synthesis**, and a **multi-process zero-residue memory architecture**.
 
+**Android interface language** follows the system language list. VoiceRead supports English, Simplified and Traditional Chinese, Japanese, Korean, and Spanish, with English as the fallback. On Android 13 and later, you can also choose an app language in system settings. The app uses system fonts. Changing the interface language preserves book text, character names, custom voice names, and the reading language.
+
 ---
 
 ## Screenshots

@@ -3,7 +3,7 @@ package com.voiceread.cast
 import com.voiceread.book.ChapterIndexEntry
 import com.voiceread.book.SentenceSplitter
 import com.voiceread.book.TxtChapterIndexer
-import com.voiceread.book.tr
+import com.voiceread.book.CoreText
 import java.io.File
 import java.nio.charset.Charset
 
@@ -238,8 +238,8 @@ object FastCastScanner {
             CharacterProfile(
                 id = ID_NARRATOR,
                 rankOrder = 0,
-                canonicalName = tr("旁白", "Narrator"),
-                roleSummary = tr("全书叙述、场景与心理描写", "Narration, description and inner thoughts"),
+                canonicalName = CoreText.NARRATOR.fallback(),
+                roleSummary = CoreText.NARRATOR_DESCRIPTION.fallback(),
                 gender = VoiceGender.NEUTRAL,
                 dialogueCount = 0,
                 chaptersAppeared = chapterCount,
@@ -258,7 +258,7 @@ object FastCastScanner {
                 intro = introSnippets[name].orEmpty()
             )
             val summary = introSnippets[name]?.takeIf { it.isNotBlank() }
-                ?: if (idx == 0) tr("全书第一高频核心主角", "Most frequent main character") else tr("主要登场人物", "Main character")
+                ?: if (idx == 0) CoreText.MAIN_LEAD.fallback() else CoreText.MAIN_ROLE.fallback()
             result.add(
                 CharacterProfile(
                     id = "char_${idx + 1}_$name",
@@ -279,8 +279,8 @@ object FastCastScanner {
             CharacterProfile(
                 id = ID_OTHER_MALE,
                 rankOrder = 998,
-                canonicalName = tr("其他男性角色", "Other male characters"),
-                roleSummary = tr("超出 Top-X 的次要男配与路人兜底", "Minor male characters beyond Top-X share this voice"),
+                canonicalName = CoreText.OTHER_MALE.fallback(),
+                roleSummary = CoreText.EXTRA_MALE_DESCRIPTION.fallback(),
                 gender = VoiceGender.MALE,
                 dialogueCount = 0,
                 chaptersAppeared = chapterCount,
@@ -292,8 +292,8 @@ object FastCastScanner {
             CharacterProfile(
                 id = ID_OTHER_FEMALE,
                 rankOrder = 999,
-                canonicalName = tr("其他女性角色", "Other female characters"),
-                roleSummary = tr("超出 Top-X 的次要女配与路人兜底", "Minor female characters beyond Top-X share this voice"),
+                canonicalName = CoreText.OTHER_FEMALE.fallback(),
+                roleSummary = CoreText.EXTRA_FEMALE_DESCRIPTION.fallback(),
                 gender = VoiceGender.FEMALE,
                 dialogueCount = 0,
                 chaptersAppeared = chapterCount,
@@ -325,7 +325,7 @@ object FastCastScanner {
         }
         val clampedX = topX.coerceIn(1, MAX_TOP_NAMED)
         val narrator = bookCharacters.firstOrNull { it.id == ID_NARRATOR }
-            ?: CharacterProfile(ID_NARRATOR, 0, tr("旁白", "Narrator"), "", VoiceGender.NEUTRAL, 0, 1, "")
+            ?: CharacterProfile(ID_NARRATOR, 0, CoreText.NARRATOR.fallback(), "", VoiceGender.NEUTRAL, 0, 1, "")
         val namedAll = bookCharacters.filter { it.rankOrder in 1..MAX_TOP_NAMED }.sortedBy { it.rankOrder }
         val activeNamedIds = namedAll.take((clampedX - 1).coerceAtLeast(0)).map { it.id }.toSet()
         val byName = namedAll.associateBy { it.canonicalName }
@@ -357,8 +357,8 @@ object FastCastScanner {
             if (clampedX <= 1 || charProfile == null) return ID_NARRATOR to narrator.canonicalName
             if (charProfile.id in activeNamedIds) return charProfile.id to charProfile.canonicalName
             return when (charProfile.gender) {
-                VoiceGender.FEMALE -> ID_OTHER_FEMALE to tr("其他女声(${charProfile.canonicalName})", "Other female (${charProfile.canonicalName})")
-                VoiceGender.MALE -> ID_OTHER_MALE to tr("其他男声(${charProfile.canonicalName})", "Other male (${charProfile.canonicalName})")
+                VoiceGender.FEMALE -> ID_OTHER_FEMALE to CoreText.FEMALE_WITH_NAME.text(charProfile.canonicalName)
+                VoiceGender.MALE -> ID_OTHER_MALE to CoreText.MALE_WITH_NAME.text(charProfile.canonicalName)
                 VoiceGender.NEUTRAL -> ID_NARRATOR to narrator.canonicalName
             }
         }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tts_audiobook">VoiceRead 오디오북</string>
+    <string name="tts_channel">VoiceRead 낭독</string>
+    <string name="tts_reading">낭독 중 · %1$s</string>
+    <string name="tts_offline">오프라인 다중 음성 낭독 중</string>
+    <string name="tts_vits_not_loaded">맞춤 VITS를 불러오지 않았습니다.</string>
+    <string name="tts_fast_not_loaded">고속 엔진을 불러오지 않았습니다.</string>
+    <string name="tts_model_not_loaded">음성 모델을 불러오지 않았습니다.</string>
+    <string name="tts_synthesis_error">음성 합성 오류</string>
+    <string name="tts_caching">캐시 저장 중 · %1$s</string>
+</resources>
