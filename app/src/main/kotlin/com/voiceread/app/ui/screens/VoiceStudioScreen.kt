@@ -105,7 +105,8 @@ fun VoiceStudioScreen(
     onDiscardDraft: () -> Unit,
     onEditVoiceMeta: (String, String, String, String) -> Unit,
     onDeleteVoice: (VoiceProfileEntity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onVideoImport: () -> Unit = {}
 ) {
     val colors = LocalVoiceReadColors.current
     val haptics = LocalHapticFeedback.current
@@ -137,6 +138,24 @@ fun VoiceStudioScreen(
                     color = colors.textSecondary,
                     fontSize = 12.5.sp
                 )
+            }
+        }
+
+        item(key = "video-import") {
+            Surface(
+                onClick = onVideoImport, enabled = !recorderState.isRecording && !isPurifying,
+                shape = RoundedCornerShape(18.dp), color = colors.accentSoft,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.video_title), color = colors.accent,
+                            fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        Text(stringResource(R.string.video_summary), color = colors.textSecondary,
+                            fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                    Text("›", modifier = Modifier.padding(start = 8.dp), color = colors.accent, fontSize = 24.sp)
+                }
             }
         }
 

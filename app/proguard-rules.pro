@@ -8,3 +8,5 @@
 -keep class com.voiceread.purify.** { *; }
 -dontwarn com.k2fsa.sherpa.onnx.**
 -dontwarn ai.onnxruntime.**
+
+-keep class com.voiceread.cast.LocalDirector { *; }

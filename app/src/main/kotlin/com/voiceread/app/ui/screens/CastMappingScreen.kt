@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +40,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -65,6 +70,10 @@ import com.voiceread.app.data.BookEntity
 import com.voiceread.app.data.VoiceProfileEntity
 import com.voiceread.app.ui.theme.LocalVoiceReadColors
 import com.voiceread.cast.FastCastScanner
+import com.voiceread.cast.BookScriptStore
+import com.voiceread.cast.DirectorModel
+import com.voiceread.app.data.AnalysisState
+import com.voiceread.app.service.ModelPackUiState
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,6 +84,11 @@ fun CastMappingScreen(
     voices: List<VoiceProfileEntity>,
     usesRecordings: Boolean,
     scanning: Boolean,
+    directorPacks: List<ModelPackUiState>,
+    analysis: AnalysisState,
+    onAnalyze: (DirectorModel?) -> Unit,
+    onPauseAnalysis: () -> Unit,
+    onDirectorModels: () -> Unit,
     playingPreviewPath: String?,
     onBack: () -> Unit,
     onTopXChanged: (Int) -> Unit,
@@ -165,13 +179,13 @@ fun CastMappingScreen(
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = stringResource(R.string.cast_fast),
+                                text = stringResource(R.string.cast_roster),
                                 color = colors.textPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f)
                             )
-                            TextButton(onClick = onRescan, enabled = !scanning) {
+                            TextButton(onClick = onRescan, enabled = !scanning && !analysis.running) {
                                 Text(stringResource(if (scanning) R.string.rescanning else R.string.rescan_cast), color = colors.accent)
                             }
                         }
@@ -184,6 +198,10 @@ fun CastMappingScreen(
                         Text(stringResource(hint), color = colors.textSecondary, fontSize = 12.sp)
                     }
                 }
+            }
+
+            item(key = "director") {
+                DirectorPanel(book, directorPacks, analysis, scanning, allNamed.isNotEmpty(), onAnalyze, onPauseAnalysis, onDirectorModels)
             }
 
             // Top-X (1..30) 丝滑滑杆卡片
@@ -702,6 +720,90 @@ private fun VoicePickerBottomSheetContent(
                     Icon(Icons.Rounded.Add, null, tint = colors.accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.record_and_assign), color = colors.accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun DirectorPanel(
+    book: BookEntity,
+    packs: List<ModelPackUiState>,
+    status: AnalysisState,
+    scanning: Boolean,
+    hasCast: Boolean,
+    onAnalyze: (DirectorModel?) -> Unit,
+    onPause: () -> Unit,
+    onDirectorModels: () -> Unit
+) {
+    val colors = LocalVoiceReadColors.current
+    val available = packs.filter { it.isDownloaded }
+    val forBook = status.bookId == book.id
+    val name = packs.firstOrNull { it.id == book.castAnalysisMode }
+    var choice by remember(book.id, available.map { it.id }, hasCast, if (forBook) status.mode else null) {
+        val previous = if (forBook) status.mode else book.castAnalysisMode
+        val installed = available.firstOrNull { it.id == previous } ?: available.firstOrNull()
+        mutableStateOf(if (hasCast && previous != BookScriptStore.RULES) installed?.id else null)
+    }
+    Surface(
+        shape = RoundedCornerShape(18.dp), color = colors.surface,
+        border = BorderStroke(0.75.dp, colors.hairline), modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.pack_director), modifier = Modifier.weight(1f),
+                    color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = onDirectorModels) {
+                    Text(stringResource(R.string.director_models), color = colors.accent)
+                }
+            }
+            if (name != null || book.castAnalysisMode == BookScriptStore.RULES) {
+                Text(stringResource(R.string.director_ready_script, stringResource(name?.titleRes ?: R.string.cast_fast)),
+                    color = colors.accent, fontSize = 13.sp)
+            }
+            Text(stringResource(when {
+                !hasCast -> R.string.director_no_cast
+                available.isEmpty() -> R.string.director_install
+                else -> R.string.director_use
+            }), color = colors.textSecondary, fontSize = 12.sp)
+            if (status.running && !forBook) {
+                Text(stringResource(R.string.director_busy), color = colors.textSecondary)
+            } else {
+                if (!status.running && hasCast && available.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (pack in available) {
+                            FilterChip(choice == pack.id, onClick = { choice = pack.id },
+                                label = { Text(stringResource(pack.titleRes)) })
+                        }
+                        FilterChip(choice == null, onClick = { choice = null }, label = { Text(stringResource(R.string.cast_fast)) })
+                    }
+                }
+                if (forBook && status.running) {
+                    val current = packs.firstOrNull { it.id == status.mode }
+                    Text(stringResource(current?.titleRes ?: R.string.cast_fast), color = colors.textPrimary, fontSize = 13.sp)
+                    LinearProgressIndicator(progress = { status.done.toFloat() / book.totalChapters.coerceAtLeast(1) },
+                        modifier = Modifier.fillMaxWidth(), color = colors.accent)
+                    Text(stringResource(R.string.director_progress, status.done, book.totalChapters), color = colors.textSecondary)
+                    TextButton(onClick = onPause) { Text(stringResource(R.string.pause)) }
+                } else {
+                    val paused = forBook && status.mode == (choice ?: BookScriptStore.RULES) && status.done < book.totalChapters
+                    if (paused && status.done > 0) {
+                        Text(stringResource(R.string.director_progress, status.done, book.totalChapters), color = colors.textSecondary)
+                    }
+                    if (forBook && status.failed && status.mode == (choice ?: BookScriptStore.RULES)) Text(stringResource(R.string.director_failed), color = colors.textSecondary)
+                    Button(
+                        enabled = !scanning && (choice ?: BookScriptStore.RULES) != book.castAnalysisMode,
+                        onClick = { onAnalyze(DirectorModel.entries.firstOrNull { it.id == choice }) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(when {
+                            paused -> R.string.resume
+                            choice == null -> R.string.director_start_rules
+                            else -> R.string.director_start
+                        }))
+                    }
                 }
             }
         }

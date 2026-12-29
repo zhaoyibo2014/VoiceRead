@@ -19,6 +19,8 @@ import android.os.ResultReceiver
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
+import com.voiceread.app.ui.screens.VideoImportDialog
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -75,6 +77,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,6 +108,9 @@ import com.voiceread.app.service.VoiceRecorderService
 import com.voiceread.app.ui.screens.BookshelfScreen
 import com.voiceread.app.ui.screens.CastMappingScreen
 import com.voiceread.app.ui.screens.ModelHubScreen
+import com.voiceread.app.ui.screens.ModelGroup
+import com.voiceread.app.data.AnalysisState
+import com.voiceread.app.service.ModelPackCategory
 import com.voiceread.app.ui.screens.PendingPurifiedDraft
 import com.voiceread.app.ui.screens.ReaderScreen
 import com.voiceread.app.ui.screens.VoiceStudioScreen
@@ -149,6 +155,7 @@ class MainActivity : ComponentActivity() {
 
     private val appInstance: VoiceReadApp get() = application as VoiceReadApp
 
+    private val videoImport: VideoImport by viewModels()
     private val activeTabState = MutableStateFlow(MainTab.BOOKSHELF)
     private val subRouteState = MutableStateFlow<SubRoute>(SubRoute.None)
     private val themeModeState = MutableStateFlow(ReaderThemeMode.MORNING_PAPER)
@@ -173,6 +180,8 @@ class MainActivity : ComponentActivity() {
         val target = pendingPermTarget
         pendingPermTarget = null
         if (!micGranted) {
+            if (videoImport.pendingLink != null) videoImport.error = R.string.microphone_permission
+            videoImport.pendingLink = null
             emitMessage(getString(R.string.microphone_permission))
             return@registerForActivityResult
         }
@@ -195,12 +204,24 @@ class MainActivity : ComponentActivity() {
                 putExtra(VoiceRecorderService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(VoiceRecorderService.EXTRA_RESULT_DATA, result.data)
                 putExtra(VoiceRecorderService.EXTRA_OPEN_APP_ON_FINISH, shouldMoveBack)
+                putExtra(VoiceRecorderService.EXTRA_VIDEO, videoImport.pendingLink != null)
             }
-            ContextCompat.startForegroundService(this, intent)
+            videoImport.awaitingPlayback = videoImport.pendingLink != null
+            try {
+                ContextCompat.startForegroundService(this, intent)
+            } catch (_: RuntimeException) {
+                videoImport.awaitingPlayback = false
+                videoImport.pendingLink = null
+                if (videoImport.open) videoImport.error = R.string.internal_capture_failed
+                else emitMessage(getString(R.string.internal_capture_failed))
+                return@registerForActivityResult
+            }
             if (shouldMoveBack) {
                 moveTaskToBack(true)
             }
         } else {
+            if (videoImport.pendingLink != null) videoImport.error = R.string.recording_cancelled
+            videoImport.pendingLink = null
             emitMessage(getString(R.string.capture_cancelled))
         }
     }
@@ -231,6 +252,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val videoPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            stopPreviewAudio()
+            videoImport.select(uri)
+        }
+    }
+
     private val customModelZipLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -248,11 +276,38 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 VoiceRecorderService.state.collect { recState ->
+                    if (recState.videoCaptureReady && videoImport.awaitingPlayback) {
+                        val target = videoImport.pendingLink
+                        videoImport.awaitingPlayback = false
+                        videoImport.pendingLink = null
+                        if (target != null) runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target.url)).addCategory(Intent.CATEGORY_BROWSABLE))
+                        }.onFailure {
+                            startService(Intent(this@MainActivity, VoiceRecorderService::class.java)
+                                .setAction(VoiceRecorderService.ACTION_CANCEL))
+                            videoImport.error = R.string.video_open_failed
+                        }
+                    }
+                    if (!recState.isRecording && videoImport.open &&
+                        (recState.lastCaptureSilentWarning || recState.errorDetail != null ||
+                            recState.statusRes == R.string.internal_capture_failed || recState.statusRes == R.string.recording_cancelled)) {
+                        videoImport.error = when {
+                            recState.lastCaptureSilentWarning -> R.string.video_silent
+                            recState.statusRes == R.string.recording_cancelled && videoImport.error == R.string.video_open_failed ->
+                                R.string.video_open_failed
+                            recState.statusRes == R.string.recording_cancelled -> R.string.recording_cancelled
+                            else -> R.string.internal_capture_failed
+                        }
+                        videoImport.pendingLink = null
+                        videoImport.awaitingPlayback = false
+                        VoiceRecorderService.consumeCapturedResult()
+                    }
                     val rawPath = recState.lastCapturedFilePath
                     if (!rawPath.isNullOrBlank() && !isPurifyingState.value) {
                         val srcType = recState.lastCapturedSource ?: "MIC"
                         VoiceRecorderService.consumeCapturedResult(R.string.cleaning_voice)
-                        launchPurifySubprocess(File(rawPath), srcType)
+                        if (srcType == "VIDEO") videoImport.captured(File(rawPath))
+                        else launchPurifySubprocess(File(rawPath), srcType)
                     }
                 }
             }
@@ -301,6 +356,26 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.action == Intent.ACTION_SEND) {
+            @Suppress("DEPRECATION")
+            val shared = runCatching {
+                intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                    ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            }.getOrNull()
+            val file = shared?.takeIf { it.scheme == "content" &&
+                intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0 }
+            val message = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(8192)?.toString()
+                ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.take(8192)?.toString()
+                ?: shared?.takeIf { it.scheme == "https" }?.toString().orEmpty()
+            if (videoImport.share(message, file)) {
+                stopPreviewAudio()
+                subRouteState.value = SubRoute.None
+                activeTabState.value = MainTab.STUDIO
+            } else emitMessage(getString(R.string.video_busy))
+            // Consume a share only once, including across activity recreation.
+            setIntent(Intent(this, MainActivity::class.java))
+            return
+        }
         val openBookId = intent.getStringExtra("open_reader_book_id")
         if (!openBookId.isNullOrBlank()) {
             intent.removeExtra("open_reader_book_id")
@@ -617,6 +692,8 @@ class MainActivity : ComponentActivity() {
     private fun VoiceReadRootHost() {
         val colors = LocalVoiceReadColors.current
         val scope = rememberCoroutineScope()
+        var modelGroup by rememberSaveable { mutableStateOf(ModelGroup.SPEECH) }
+        var returnToCast by remember { mutableStateOf<SubRoute.CastMapping?>(null) }
         val snackbarHostState = remember { SnackbarHostState() }
 
         val activeTab by activeTabState.collectAsState()
@@ -656,6 +733,26 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        if (videoImport.open) {
+            VideoImportDialog(videoImport, modelPacks, recorderState, playingPreviewPath,
+                onChoose = { videoPicker.launch(arrayOf("audio/*", "video/*")) },
+                onCapture = { link ->
+                    // Do not let a previous failed capture replay on resume and clear this link.
+                    if (VoiceRecorderService.state.value.lastCapturedFilePath == null) {
+                        VoiceRecorderService.consumeCapturedResult()
+                    }
+                    videoImport.error = 0
+                    videoImport.pendingLink = link
+                    returnToPrevAppAfterProjection = false
+                    requestMicAndRun(PendingPermissionTarget.INTERNAL_RECORD)
+                },
+                onStop = ::stopRecordingNow,
+                onCancelCapture = {
+                    startService(Intent(this, VoiceRecorderService::class.java).setAction(VoiceRecorderService.ACTION_CANCEL))
+                },
+                onPreview = ::togglePreviewAudio, stopPreview = ::stopPreviewAudio)
+        }
+
         BackHandler(enabled = subRoute != SubRoute.None || activeTab != MainTab.BOOKSHELF) {
             when (val r = subRoute) {
                 is SubRoute.CastMapping -> {
@@ -665,6 +762,8 @@ class MainActivity : ComponentActivity() {
                     subRouteState.value = SubRoute.None
                 }
                 SubRoute.None -> {
+                    if (activeTab == MainTab.MODELS) returnToCast?.let { subRouteState.value = it }
+                    returnToCast = null
                     activeTabState.value = MainTab.BOOKSHELF
                 }
             }
@@ -687,6 +786,8 @@ class MainActivity : ComponentActivity() {
                     SubRoute.None -> {
                         MainTabsContainer(
                             activeTab = activeTab,
+                            modelGroup = modelGroup,
+                            onModelGroup = { modelGroup = it },
                             books = books,
                             voices = voices,
                             recorderState = recorderState,
@@ -702,6 +803,7 @@ class MainActivity : ComponentActivity() {
                             playingPreviewPath = playingPreviewPath,
                             pendingBind = pendingBind,
                             onSelectTab = { tab ->
+                                if (tab != MainTab.MODELS) returnToCast = null
                                 activeTabState.value = tab
                                 if (tab == MainTab.MODELS) appInstance.modelManager.refreshStatus()
                             },
@@ -805,8 +907,13 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onDeletePack = { packId ->
-                                appInstance.modelManager.deletePack(packId)
-                                emitMessage(getString(R.string.models_deleted))
+                                val analysis = appInstance.repository.analysis.state.value
+                                if (analysis.running && analysis.mode == packId) {
+                                    emitMessage(getString(R.string.director_in_use))
+                                } else {
+                                    appInstance.modelManager.deletePack(packId)
+                                    emitMessage(getString(R.string.models_deleted))
+                                }
                             },
                             onReleaseTtsMemory = {
                                 appInstance.playbackController.releaseTtsMemoryNow()
@@ -894,8 +1001,17 @@ class MainActivity : ComponentActivity() {
                                 subRouteState.value = SubRoute.None
                                 activeTabState.value = MainTab.STUDIO
                             },
+                            onDirectorModels = {
+                                stopPreviewAudio()
+                                returnToCast = route
+                                modelGroup = ModelGroup.DIRECTOR
+                                appInstance.modelManager.refreshStatus()
+                                activeTabState.value = MainTab.MODELS
+                                subRouteState.value = SubRoute.None
+                            },
                             onStartReading = {
                                 stopPreviewAudio()
+                                appInstance.repository.analysis.pause()
                                 appInstance.playbackController.stopPlaybackOnly()
                                 appInstance.playbackController.setCustomVoiceMode(-1)
                                 subRouteState.value = SubRoute.Reader(route.bookId, playCast = true)
@@ -917,6 +1033,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun MainTabsContainer(
         activeTab: MainTab,
+        modelGroup: ModelGroup,
+        onModelGroup: (ModelGroup) -> Unit,
         books: List<BookEntity>,
         voices: List<VoiceProfileEntity>,
         recorderState: com.voiceread.app.service.RecorderUiState,
@@ -1021,6 +1139,10 @@ class MainActivity : ComponentActivity() {
                             onToggleFloatingBall = onToggleFloatingBall,
                             onStopRecord = onStopRecord,
                             onImportAudioFile = onImportAudio,
+                            onVideoImport = {
+                                stopPreviewAudio()
+                                videoImport.open = true
+                            },
                             onTogglePreviewAudio = onTogglePreview,
                             onSaveDraftVoice = onSaveDraft,
                             onDiscardDraft = onDiscardDraft,
@@ -1028,6 +1150,9 @@ class MainActivity : ComponentActivity() {
                             onDeleteVoice = onDeleteVoice
                         )
                         MainTab.MODELS -> ModelHubScreen(
+                            group = modelGroup,
+                            onGroup = onModelGroup,
+                            mirrorEnabled = appInstance.modelManager.useMirrorSource,
                             packs = modelPacks,
                             activeTtsEngineId = activeTtsEngineId,
                             ttsProcessAlive = playbackState.ttsProcessAlive,
@@ -1115,7 +1240,7 @@ class MainActivity : ComponentActivity() {
 
         val activeChapterIdx = currentChapterIdx.coerceAtLeast(0)
 
-        LaunchedEffect(book?.id, book?.castTopX, currentChapterIdx, storedCharacters) {
+        LaunchedEffect(book?.id, book?.castTopX, book?.castAnalysisMode, currentChapterIdx, storedCharacters) {
             val b = book ?: return@LaunchedEffect
             if (currentChapterIdx < 0) return@LaunchedEffect
             scriptLines = emptyList()
@@ -1153,6 +1278,7 @@ class MainActivity : ComponentActivity() {
 
         fun launchPlaybackForChapter(targetBook: BookEntity, chIdx: Int, startOrder: Int) {
             scope.launch {
+                appInstance.repository.analysis.pauseForPlayback()
                 val lines = if (chIdx == activeChapterIdx && scriptLines.isNotEmpty()) {
                     scriptLines
                 } else {
@@ -1230,6 +1356,7 @@ class MainActivity : ComponentActivity() {
                 if (isPrecachingThis) {
                     appInstance.playbackController.cancelPrecache()
                 } else {
+                    appInstance.repository.analysis.pause()
                     appInstance.playbackController.startChapterPrecache(
                         bookId = currentBook.id,
                         bookTitle = currentBook.title,
@@ -1272,6 +1399,7 @@ class MainActivity : ComponentActivity() {
         onBack: () -> Unit,
         onTogglePreview: (String) -> Unit,
         onGoRecordNewVoice: (characterId: String, characterName: String) -> Unit,
+        onDirectorModels: () -> Unit,
         onStartReading: () -> Unit
     ) {
         val scope = rememberCoroutineScope()
@@ -1284,6 +1412,13 @@ class MainActivity : ComponentActivity() {
             storedCharacters.withPlayableVoices(voices, book?.castTopX ?: 1)
         }
         val currentBook = book ?: return
+        val analysis = appInstance.repository.analysis
+        val analysisState by analysis.state.collectAsState()
+        var saved by remember(bookId) { mutableStateOf<AnalysisState?>(null) }
+        LaunchedEffect(bookId, analysisState.running, currentBook.castAnalysisMode) {
+            if (!analysisState.running) saved = appInstance.repository.pendingAnalysis(currentBook)
+        }
+        val packs by appInstance.modelManager.packs.collectAsState()
         val edits = remember(bookId) { Mutex() }
         var scanning by remember(bookId) { mutableStateOf(false) }
         fun save(action: suspend () -> Unit) {
@@ -1297,6 +1432,17 @@ class MainActivity : ComponentActivity() {
             voices = voices,
             usesRecordings = usesRecordings,
             scanning = scanning,
+            directorPacks = packs.filter { it.category == ModelPackCategory.AI_DIRECTOR },
+            onDirectorModels = { save { onDirectorModels() } },
+            analysis = if (analysisState.running || analysisState.bookId == bookId) analysisState
+                else saved ?: AnalysisState(),
+            onAnalyze = { model ->
+                save {
+                    appInstance.playbackController.releaseTtsMemoryNow()
+                    analysis.start(currentBook, model)
+                }
+            },
+            onPauseAnalysis = analysis::pause,
             playingPreviewPath = playingPreviewPath,
             onBack = { save { onBack() } },
             onTopXChanged = { topX ->

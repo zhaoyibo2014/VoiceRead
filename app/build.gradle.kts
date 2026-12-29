@@ -18,8 +18,24 @@ android {
         resourceConfigurations += listOf("en", "zh", "b+zh+Hant", "ja", "ko", "es")
         versionCode = 7
         versionName = "1.0.0-alpha7"
+        externalNativeBuild {
+            cmake {
+                targets += "voiceread_director"
+                arguments += listOf("-DANDROID_STL=c++_shared", "-DCMAKE_BUILD_TYPE=Release")
+                providers.gradleProperty("directorSource").orNull?.let {
+                    arguments += "-DFETCHCONTENT_SOURCE_DIR_LLAMA=$it"
+                }
+            }
+        }
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("../core-cast-analyzer/src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 

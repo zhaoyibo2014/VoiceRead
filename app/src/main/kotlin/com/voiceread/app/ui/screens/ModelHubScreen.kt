@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,6 +36,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.heightIn
+import com.voiceread.cast.DirectorModel
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,16 +55,29 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voiceread.app.R
-import com.voiceread.app.service.ModelDownloadManager
 import com.voiceread.app.service.ModelPackCategory
 import com.voiceread.app.service.ModelPackUiState
 import com.voiceread.app.ui.theme.LocalVoiceReadColors
 
-/**
- * 本地离线模型按需下载中心 + 四进程内存守护仪表盘。
- */
+internal enum class ModelGroup(val title: Int, val hint: Int) {
+    SPEECH(R.string.speech_section, R.string.speech_hint),
+    DIRECTOR(R.string.pack_director, R.string.pack_director_details),
+    RECORDING(R.string.recording_section, R.string.recording_hint);
+
+    companion object {
+        fun of(category: ModelPackCategory) = when (category) {
+            ModelPackCategory.TTS_CORE -> SPEECH
+            ModelPackCategory.AI_DIRECTOR -> DIRECTOR
+            ModelPackCategory.AUDIO_PURIFY, ModelPackCategory.ASR_ICL -> RECORDING
+        }
+    }
+}
+
 @Composable
-fun ModelHubScreen(
+internal fun ModelHubScreen(
+    group: ModelGroup,
+    onGroup: (ModelGroup) -> Unit,
+    mirrorEnabled: Boolean,
     packs: List<ModelPackUiState>,
     activeTtsEngineId: String,
     ttsProcessAlive: Boolean,
@@ -64,20 +85,20 @@ fun ModelHubScreen(
     onToggleMirror: (Boolean) -> Unit,
     onSelectTtsEngine: (String) -> Unit,
     onDownloadPack: (String) -> Unit,
-    onImportLocalPack: (String) -> Unit = {},
     onDeletePack: (String) -> Unit,
     onReleaseTtsMemory: () -> Unit,
     onClearAudioCache: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onImportLocalPack: (String) -> Unit = {}
 ) {
     val colors = LocalVoiceReadColors.current
-    var useMirror by remember { mutableStateOf(false) }
-    val mainPssMb = remember(ttsProcessAlive, packs) {
+    var useMirror by remember { mutableStateOf(mirrorEnabled) }
+    val mainPssMb = remember(group, ttsProcessAlive) {
         runCatching {
             val mi = Debug.MemoryInfo()
             Debug.getMemoryInfo(mi)
-            (mi.totalPss / 1024).takeIf { it > 0 } ?: 82
-        }.getOrDefault(82)
+            (mi.totalPss / 1024).takeIf { it > 0 }
+        }.getOrNull()
     }
 
     LazyColumn(
@@ -92,6 +113,7 @@ fun ModelHubScreen(
             Column {
                 Text(
                     text = stringResource(R.string.models_title),
+                    modifier = Modifier.semantics { heading() },
                     color = colors.textPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
@@ -105,8 +127,72 @@ fun ModelHubScreen(
             }
         }
 
-        // 四进程内存守护卡片
+        item(key = "model-sections") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().selectableGroup().clip(RoundedCornerShape(16.dp))
+                        .background(colors.surface).padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ModelGroup.entries.forEach { section ->
+                        val selected = group == section
+                        Box(
+                            Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) colors.accent else Color.Transparent)
+                                .selectable(selected, role = Role.Tab) { onGroup(section) }
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(stringResource(section.title),
+                                color = if (selected) Color.White else colors.textSecondary,
+                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+                Text(stringResource(group.hint), color = colors.textSecondary, fontSize = 13.sp, lineHeight = 19.sp)
+            }
+        }
+        items(packs.filter { ModelGroup.of(it.category) == group }, key = { it.id }) { pack ->
+            val isActiveEngine = pack.category == ModelPackCategory.TTS_CORE && pack.id == activeTtsEngineId && pack.isDownloaded
+            ModelPackCard(
+                pack = pack,
+                isActiveEngine = isActiveEngine,
+                onSelectEngine = { onSelectTtsEngine(pack.id) },
+                onDownload = {
+                    if (pack.isLocalImportOnly) onImportLocalPack(pack.id) else onDownloadPack(pack.id)
+                },
+                onDelete = { onDeletePack(pack.id) }
+            )
+        }
+
+        // 国内加速镜像切换
         item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.surface,
+                border = BorderStroke(0.75.dp, colors.hairline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.use_mirror), color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.mirror_hint), color = colors.textSecondary, fontSize = 11.5.sp)
+                    }
+                    Switch(
+                        checked = useMirror,
+                        onCheckedChange = {
+                            useMirror = it
+                            onToggleMirror(it)
+                        }
+                    )
+                }
+            }
+        }
+
+        if (group == ModelGroup.SPEECH) item {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = colors.surface,
@@ -120,16 +206,16 @@ fun ModelHubScreen(
                         Text(stringResource(R.string.memory_status), color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(10.dp))
-                    val activeTierLabel = stringResource(ModelDownloadManager.engineNameRes(activeTtsEngineId))
+                    val activePack = packs.find { it.id == activeTtsEngineId && it.isDownloaded &&
+                        it.category == ModelPackCategory.TTS_CORE }
                     val cacheLabel = if (audioCacheBytes < 1024L * 1024L) {
                         if (audioCacheBytes == 0L) "0 MB" else "${(audioCacheBytes / 1024L).coerceAtLeast(1L)} KB"
                     } else {
                         String.format(LocalConfiguration.current.locales[0], "%.1f MB", audioCacheBytes / (1024.0 * 1024.0))
                     }
-                    MemoryRow(stringResource(R.string.process_main), "${mainPssMb} MB", Color(0xFF10B981))
-                    MemoryRow(stringResource(R.string.active_engine), activeTierLabel, colors.accent)
-                    MemoryRow(stringResource(R.string.process_cleanup), stringResource(R.string.cleanup_stopped), Color(0xFF10B981))
-                    MemoryRow(stringResource(R.string.process_director), stringResource(R.string.director_stopped), Color(0xFF10B981))
+                    if (mainPssMb != null) MemoryRow(stringResource(R.string.process_main), "$mainPssMb MB", colors.accent)
+                    if (activePack != null) MemoryRow(stringResource(R.string.active_engine),
+                        stringResource(activePack.titleRes), colors.accent)
                     MemoryRow(
                         stringResource(R.string.process_tts),
                         if (ttsProcessAlive) stringResource(R.string.engine_running) else stringResource(R.string.engine_unloaded),
@@ -186,46 +272,6 @@ fun ModelHubScreen(
                 }
             }
         }
-
-        // 国内加速镜像切换
-        item {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = colors.surface,
-                border = BorderStroke(0.75.dp, colors.hairline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.use_mirror), color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text(stringResource(R.string.mirror_hint), color = colors.textSecondary, fontSize = 11.5.sp)
-                    }
-                    Switch(
-                        checked = useMirror,
-                        onCheckedChange = {
-                            useMirror = it
-                            onToggleMirror(it)
-                        }
-                    )
-                }
-            }
-        }
-
-        items(packs, key = { it.id }) { pack ->
-            val isActiveEngine = pack.category == ModelPackCategory.TTS_CORE && pack.id == activeTtsEngineId && pack.isDownloaded
-            ModelPackCard(
-                pack = pack,
-                isActiveEngine = isActiveEngine,
-                onSelectEngine = { onSelectTtsEngine(pack.id) },
-                onDownload = {
-                    if (pack.isLocalImportOnly) onImportLocalPack(pack.id) else onDownloadPack(pack.id)
-                },
-                onDelete = { onDeletePack(pack.id) }
-            )
-        }
     }
 }
 
@@ -256,6 +302,7 @@ private fun ModelPackCard(
     onDelete: () -> Unit
 ) {
     val colors = LocalVoiceReadColors.current
+    val recommended = pack.id == DirectorModel.STANDARD.id
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = colors.surface,
@@ -270,11 +317,15 @@ private fun ModelPackCard(
                         Spacer(Modifier.width(6.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (pack.isRequired) colors.accentSoft else colors.surfaceElevated
+                            color = if (pack.isRequired || recommended) colors.accentSoft else colors.surfaceElevated
                         ) {
                             Text(
-                                text = if (pack.isRequired) stringResource(R.string.core) else stringResource(R.string.optional),
-                                color = if (pack.isRequired) colors.accent else colors.textSecondary,
+                                text = stringResource(when {
+                                    recommended -> R.string.director_recommended
+                                    pack.isRequired -> R.string.core
+                                    else -> R.string.optional
+                                }),
+                                color = if (pack.isRequired || recommended) colors.accent else colors.textSecondary,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -311,7 +362,7 @@ private fun ModelPackCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = pack.error ?: stringResource(R.string.pack_size, pack.sizeLabel),
+                        text = pack.error ?: if (pack.isLocalImportOnly) "ZIP" else stringResource(R.string.pack_size, pack.sizeLabel),
                         color = if (pack.error != null) Color(0xFFDC2626) else colors.textSecondary,
                         fontSize = 12.sp,
                         modifier = Modifier.weight(1f)

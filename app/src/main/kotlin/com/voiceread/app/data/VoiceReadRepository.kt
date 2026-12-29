@@ -11,6 +11,9 @@ import com.voiceread.book.EncodingDetector
 import com.voiceread.book.EpubChapterLoader
 import com.voiceread.book.TxtChapterIndexer
 import com.voiceread.cast.AutoCastMatcher
+import com.voiceread.cast.BookScriptStore
+import com.voiceread.cast.DirectorModel
+import kotlinx.coroutines.ensureActive
 import com.voiceread.cast.CastScanReport
 import com.voiceread.cast.FastCastScanner
 import com.voiceread.cast.ScriptLine
@@ -31,6 +34,7 @@ class VoiceReadRepository(
     private val db: AppDatabase,
     private val models: ModelDownloadManager
 ) {
+    val analysis = BookAnalysis(this)
     val booksDir = File(context.filesDir, "books").apply { mkdirs() }
     val voicesDir = File(context.filesDir, "voices").apply { mkdirs() }
 
@@ -128,12 +132,16 @@ class VoiceReadRepository(
         db.bookDao().getChapters(bookId).map { it.localized() }
     }
 
-    suspend fun loadChapterScript(book: BookEntity, chapterIndex: Int): List<ScriptLine> = withContext(Dispatchers.IO) {
-        val ch = db.bookDao().getChapter(book.id, chapterIndex) ?: return@withContext emptyList()
-        val file = File(book.filePath)
-        if (!file.isFile) return@withContext emptyList()
+    private fun scripts(book: BookEntity) = BookScriptStore(File(context.filesDir, "scripts/${book.id}"))
 
-        val paragraphs = if (book.format == "EPUB") {
+    suspend fun pendingAnalysis(book: BookEntity): AnalysisState? = withContext(Dispatchers.IO) {
+        val store = scripts(book)
+        store.pendingMode?.let { mode -> AnalysisState(book.id, mode, store.savedProgress(mode)) }
+    }
+
+    private fun readParagraphs(book: BookEntity, ch: BookChapterEntity): List<String> {
+        val file = File(book.filePath)
+        return if (book.format == "EPUB") {
             EpubChapterLoader.readChapterParagraphs(file, ch.zipEntryPath)
         } else {
             val charset = runCatching { Charset.forName(book.encodingName) }.getOrDefault(Charsets.UTF_8)
@@ -143,9 +151,31 @@ class VoiceReadRepository(
                 charset
             )
         }
+    }
 
-        val chars = db.bookDao().getCharacters(book.id).map { it.localized().toDomain() }
-        val baseScript = FastCastScanner.parseChapterScript(paragraphs, chars, book.castTopX)
+    suspend fun prepareBook(book: BookEntity, model: DirectorModel?, progress: (Int) -> Unit) =
+        withContext(Dispatchers.IO) {
+            val characters = db.bookDao().getCharacters(book.id).map { it.toDomain() }
+            val chapters = db.bookDao().getChapters(book.id)
+            check(File(book.filePath).isFile && chapters.size == book.totalChapters)
+            if (model != null) check(characters.any { it.rankOrder in 1..FastCastScanner.MAX_TOP_NAMED })
+            scripts(book).prepare(
+                characters, chapters.size, { readParagraphs(book, chapters[it]) },
+                model, model?.let(models::directorLlmFile), { ensureActive() }, progress
+            )
+            db.bookDao().updateCastMode(book.id, model?.id ?: BookScriptStore.RULES)
+        }
+
+    suspend fun loadChapterScript(book: BookEntity, chapterIndex: Int): List<ScriptLine> = withContext(Dispatchers.IO) {
+        val rows = db.bookDao().getCharacters(book.id).map { it.localized() }
+        val chars = rows.map { it.toDomain() }
+        val prepared = scripts(book).read(chapterIndex)
+        val baseScript = if (prepared != null) prepared.applyCast(rows, book.castTopX) else {
+            // Backwards compatibility for books without a prepared script.
+            val ch = db.bookDao().getChapter(book.id, chapterIndex) ?: return@withContext emptyList()
+            if (!File(book.filePath).isFile) return@withContext emptyList()
+            FastCastScanner.parseChapterScript(readParagraphs(book, ch), chars, book.castTopX)
+        }
         if (book.castTopX == 1) return@withContext baseScript
         val overrides = db.bookDao().getLineOverrides(book.id, chapterIndex).associateBy { it.lineOrder }
         val charById = chars.associateBy { it.id }
@@ -162,6 +192,7 @@ class VoiceReadRepository(
     }
 
     suspend fun rescanCharacters(book: BookEntity): Int = withContext(Dispatchers.IO) {
+        analysis.stopForBook(book.id)
         val file = File(book.filePath)
         check(file.isFile) { context.getString(R.string.book_unreadable) }
         val chapters = db.bookDao().getChapters(book.id)
@@ -177,7 +208,15 @@ class VoiceReadRepository(
         if (count > 0) db.withTransaction {
             val previous = db.bookDao().getCharacters(book.id)
             if (db.bookDao().getById(book.id) != null) {
-                db.bookDao().insertCharacters(mergeRescan(book.id, previous, report.characters))
+                val merged = mergeRescan(book.id, previous, report.characters)
+                db.bookDao().insertCharacters(merged)
+                // Stable IDs keep the last script usable until a new pass completes.
+                fun roster(rows: List<BookCharacterEntity>) = rows.filter {
+                    it.rankOrder in 1..FastCastScanner.MAX_TOP_NAMED
+                }.associate { it.characterId to it.rankOrder }
+                if (roster(previous) != roster(merged)) {
+                    db.bookDao().updateCastMode(book.id, "FAST_ZERO_MODEL")
+                }
             }
         }
         count
@@ -223,6 +262,28 @@ class VoiceReadRepository(
         db.voiceProfileDao().upsert(profile)
     }
 
+    /** Publish a whole selection or none. Only newly created directories may be rolled back. */
+    suspend fun saveVideoVoices(drafts: List<VoiceProfileEntity>) = withContext(Dispatchers.IO) {
+        val created = mutableListOf<File>()
+        try {
+            val profiles = drafts.map { draft ->
+                require(draft.id.matches(Regex("v_[a-f0-9-]{36}")))
+                val dest = File(voicesDir, draft.id)
+                check(dest.mkdir())
+                created.add(dest)
+                val clean = File(draft.cleanWavPath).copyTo(File(dest, "ref_clean_24k.wav"))
+                val raw = File(draft.rawWavPath).copyTo(File(dest, "preview_raw_24k.wav"))
+                draft.copy(dirPath = dest.path, cleanWavPath = clean.path, rawWavPath = raw.path)
+            }
+            db.withTransaction {
+                for (profile in profiles) db.voiceProfileDao().upsert(profile)
+            }
+        } catch (failure: Throwable) {
+            created.forEach { it.deleteRecursively() }
+            throw failure
+        }
+    }
+
     suspend fun updateVoiceMeta(id: String, name: String, gender: String, refText: String) = withContext(Dispatchers.IO) {
         db.voiceProfileDao().updateMeta(id, name, gender, refText)
     }
@@ -237,6 +298,8 @@ class VoiceReadRepository(
     }
 
     suspend fun deleteBook(book: BookEntity) = withContext(Dispatchers.IO) {
+        analysis.stopForBook(book.id)
+        scripts(book).clear()
         db.bookDao().deleteChapters(book.id)
         db.bookDao().deleteCharacters(book.id)
         db.bookDao().deleteBook(book.id)

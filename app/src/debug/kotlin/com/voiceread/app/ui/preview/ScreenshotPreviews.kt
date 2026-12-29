@@ -15,6 +15,7 @@ import com.voiceread.app.service.PlaybackUiState
 import com.voiceread.app.service.RecorderUiState
 import com.voiceread.app.ui.screens.BookshelfScreen
 import com.voiceread.app.ui.screens.ModelHubScreen
+import com.voiceread.app.ui.screens.ModelGroup
 import com.voiceread.app.ui.screens.ReaderScreen
 import com.voiceread.app.ui.screens.VoiceStudioScreen
 import com.voiceread.app.ui.theme.ReaderThemeMode
@@ -132,7 +133,7 @@ private val samplePacks = listOf(
         subtitleRes = R.string.pack_custom_details,
         category = ModelPackCategory.TTS_CORE,
         sizeLabel = "~183 MB",
-        isRequired = true,
+        isRequired = false,
         isDownloaded = true,
         isLocalImportOnly = true,
         files = emptyList()
@@ -289,10 +290,20 @@ fun VoiceStudioPreview() {
 
 @Preview(name = "ModelHub", widthDp = 393, heightDp = 852, showBackground = true)
 @Composable
-fun ModelHubPreview() {
+fun ModelHubPreview() = PreviewModels(ModelGroup.SPEECH)
+
+@Preview(name = "AI director", widthDp = 360, heightDp = 800, locale = "zh-rCN", showBackground = true)
+@Composable
+fun DirectorModelsPreview() = PreviewModels(ModelGroup.DIRECTOR)
+
+@Composable
+private fun PreviewModels(group: ModelGroup) {
     VoiceReadTheme(ReaderThemeMode.MORNING_PAPER) {
         ModelHubScreen(
-            packs = samplePacks,
+            group = group,
+            onGroup = {},
+            mirrorEnabled = false,
+            packs = samplePacks + ModelDownloadManager.directorPacks(),
             activeTtsEngineId = ModelDownloadManager.PACK_TTS_CUSTOM_VITS,
             ttsProcessAlive = false,
             audioCacheBytes = 128L * 1024L * 1024L,

@@ -37,6 +37,7 @@ import kotlin.math.sqrt
 data class RecorderUiState(
     val isRecording: Boolean = false,
     val isInternalMode: Boolean = true,
+    val videoCaptureReady: Boolean = false,
     val elapsedSec: Float = 0f,
     val maxSec: Float = 15f,
     val liveLevel: Float = 0f,
@@ -59,6 +60,7 @@ class VoiceRecorderService : Service() {
         const val ACTION_START_INTERNAL = "com.voiceread.app.REC_START_INTERNAL"
         const val ACTION_STOP_FINISH = "com.voiceread.app.REC_STOP_FINISH"
         const val ACTION_CANCEL = "com.voiceread.app.REC_CANCEL"
+        const val EXTRA_VIDEO = "video_capture"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
         const val EXTRA_OPEN_APP_ON_FINISH = "open_app_on_finish"
@@ -156,18 +158,21 @@ class VoiceRecorderService : Service() {
                     stopSelfClean()
                     return START_NOT_STICKY
                 }
-                val maxSec = getMaxSeconds(this)
-                startForegroundSafe(true, maxSec)
-                val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                mediaProjection = mpm.getMediaProjection(rc, data)?.also {
-                    it.registerCallback(projectionCallback, mainHandler)
-                }
+                val video = intent.getBooleanExtra(EXTRA_VIDEO, false)
+                val maxSec = if (video) 4 * 3600 else getMaxSeconds(this)
+                mediaProjection = runCatching {
+                    startForegroundSafe(true, maxSec)
+                    val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                    mpm.getMediaProjection(rc, data)?.also {
+                        it.registerCallback(projectionCallback, mainHandler)
+                    }
+                }.getOrNull()
                 if (mediaProjection == null) {
-                    _state.value = _state.value.copy(isRecording = false, statusRes = R.string.internal_capture_failed)
+                    _state.value = RecorderUiState(statusRes = R.string.internal_capture_failed)
                     stopSelfClean()
                     return START_NOT_STICKY
                 }
-                startCaptureThread(internalMode = true, maxSeconds = maxSec)
+                startCaptureThread(internalMode = true, maxSeconds = maxSec, video = video)
             }
         }
         return START_NOT_STICKY
@@ -212,14 +217,15 @@ class VoiceRecorderService : Service() {
             .build()
 
         val fgsType = if (internalMode) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         } else {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            if (android.os.Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         }
         startForeground(NOTIF_ID, notif, fgsType)
     }
 
-    private fun startCaptureThread(internalMode: Boolean, maxSeconds: Int) {
+    private fun startCaptureThread(internalMode: Boolean, maxSeconds: Int, video: Boolean = false) {
+        val sampleRate = if (video) 16000 else SAMPLE_RATE
         recording.set(true)
         cancelled.set(false)
         _state.value = RecorderUiState(
@@ -232,12 +238,14 @@ class VoiceRecorderService : Service() {
 
         Thread({
             var audioRecord: AudioRecord? = null
+            var output: java.io.OutputStream? = null
+            var temporary: File? = null
             try {
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     error(getString(R.string.microphone_permission))
                 }
                 val minBuf = AudioRecord.getMinBufferSize(
-                    SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+                    sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
                 )
                 val bufSize = maxOf(minBuf * 2, 8192)
                 audioRecord = if (internalMode) {
@@ -248,7 +256,7 @@ class VoiceRecorderService : Service() {
                         .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
                         .build()
                     val fmt = AudioFormat.Builder()
-                        .setSampleRate(SAMPLE_RATE)
+                        .setSampleRate(sampleRate)
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
                         .build()
@@ -260,7 +268,7 @@ class VoiceRecorderService : Service() {
                 } else {
                     AudioRecord(
                         MediaRecorder.AudioSource.MIC,
-                        SAMPLE_RATE,
+                        sampleRate,
                         AudioFormat.CHANNEL_IN_MONO,
                         AudioFormat.ENCODING_PCM_16BIT,
                         bufSize
@@ -271,12 +279,20 @@ class VoiceRecorderService : Service() {
                     error(getString(R.string.recording_unavailable))
                 }
 
-                val maxSamples = SAMPLE_RATE * maxSeconds
-                val collected = FloatArray(maxSamples)
+                val maxSamples = sampleRate * maxSeconds
+                val collected = if (video) null else FloatArray(maxSamples)
+                val bytes = ByteArray(4096)
+                if (video) {
+                    val dir = File(cacheDir, "video-captures").apply { mkdirs() }
+                    dir.listFiles()?.forEach { it.delete() }
+                    temporary = File.createTempFile("capture-", ".pcm", dir)
+                    output = temporary.outputStream().buffered(65536)
+                }
                 var totalRead = 0
                 val shortBuf = ShortArray(2048)
 
                 audioRecord.startRecording()
+                if (video) _state.value = _state.value.copy(videoCaptureReady = true)
                 val startMs = System.currentTimeMillis()
                 var maxAbs = 0
                 var lastEmitMs = 0L
@@ -291,11 +307,21 @@ class VoiceRecorderService : Service() {
                             val av = abs(v.toInt())
                             if (av > maxAbs) maxAbs = av
                             sumSq += av.toDouble() * av.toDouble()
-                            collected[totalRead++] = v / 32768f
+                            if (collected != null) collected[totalRead + i] = v / 32768f
+                            else {
+                                bytes[i * 2] = v.toInt().toByte()
+                                bytes[i * 2 + 1] = (v.toInt() shr 8).toByte()
+                            }
                         }
+                        output?.write(bytes, 0, take * 2)
+                        totalRead += take
                         val rms = sqrt(sumSq / take.coerceAtLeast(1))
                         val level = (rms / 6500.0).coerceIn(0.0, 1.0).toFloat()
                         val now = System.currentTimeMillis()
+                        if (video && totalRead / sampleRate != (totalRead - take) / sampleRate &&
+                            android.os.StatFs(cacheDir.path).availableBytes < 48L * 1024 * 1024) {
+                            error(getString(R.string.director_no_space))
+                        }
                         if (now - lastEmitMs >= 80L) {
                             lastEmitMs = now
                             val elapsed = ((now - startMs) / 1000f).coerceAtMost(maxSeconds.toFloat())
@@ -310,7 +336,8 @@ class VoiceRecorderService : Service() {
                     }
                 }
 
-                if (cancelled.get() || totalRead < SAMPLE_RATE / 2) {
+                output?.close()
+                if (cancelled.get() || totalRead < sampleRate / 2) {
                     _state.value = RecorderUiState(
                         isInternalMode = internalMode,
                         maxSec = maxSeconds.toFloat(),
@@ -318,16 +345,17 @@ class VoiceRecorderService : Service() {
                     )
                 } else {
                     val tempDir = File(cacheDir, "raw_captures").apply { mkdirs() }
-                    val outWav = File(tempDir, "cap_${System.currentTimeMillis()}.wav")
-                    WavCodec.writeMonoWav16(outWav, collected.copyOf(totalRead), SAMPLE_RATE)
+                    val outWav = temporary ?: File(tempDir, "cap_${System.currentTimeMillis()}.wav")
+                    if (collected != null) WavCodec.writeMonoWav16(outWav, collected.copyOf(totalRead), sampleRate)
                     val isSilent = maxAbs < 30
+                    if (isSilent) outWav.delete() else temporary = null
                     _state.value = RecorderUiState(
                         isRecording = false,
                         isInternalMode = internalMode,
-                        elapsedSec = totalRead / SAMPLE_RATE.toFloat(),
+                        elapsedSec = totalRead / sampleRate.toFloat(),
                         maxSec = maxSeconds.toFloat(),
                         lastCapturedFilePath = if (isSilent) null else outWav.absolutePath,
-                        lastCapturedSource = if (internalMode) "INTERNAL" else "MIC",
+                        lastCapturedSource = if (video) "VIDEO" else if (internalMode) "INTERNAL" else "MIC",
                         lastCaptureSilentWarning = isSilent,
                         statusRes = if (isSilent) {
                             if (internalMode) R.string.internal_silent
@@ -355,6 +383,8 @@ class VoiceRecorderService : Service() {
                 )
             } finally {
                 recording.set(false)
+                runCatching { output?.close() }
+                temporary?.delete()
                 runCatching { audioRecord?.stop() }
                 runCatching { audioRecord?.release() }
                 stopSelfClean()

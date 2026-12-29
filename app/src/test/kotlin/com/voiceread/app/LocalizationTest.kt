@@ -57,6 +57,23 @@ class LocalizationTest {
         }
     }
 
+    @Test fun launcherAndVideoPlatformsUseTheLocalizedBrandNames() {
+        val manifest = elements(File("src/main/AndroidManifest.xml"))
+        val app = manifest.single { it.tagName == "application" }
+        assertEquals("@string/app_name", app.getAttribute("android:label"))
+        val expected = mapOf(
+            "values" to "VoiceRead", "values-zh" to "声阅", "values-b+zh+Hant" to "聲閱",
+            "values-ja" to "VoiceRead", "values-ko" to "VoiceRead", "values-es" to "VoiceRead"
+        )
+        for ((folder, name) in expected) {
+            val strings = strings(File("src/main/res/$folder"))
+            val chinese = folder.contains("zh")
+            assertEquals(folder, name, strings.getValue("app_name").textContent)
+            assertEquals(folder, if (chinese) "抖音" else "Douyin", strings.getValue("video_douyin").textContent)
+            assertEquals(folder, if (chinese) "B站" else "Bilibili", strings.getValue("video_bilibili").textContent)
+        }
+    }
+
     @Test fun oldLibraryLabelsFollowLocaleWithoutChangingTheBookOrVoice() {
         val narrator = BookCharacterEntity(
             "book", FastCastScanner.ID_NARRATOR, 0, "旁白", "全书叙述、场景与心理描写",

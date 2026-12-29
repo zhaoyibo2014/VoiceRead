@@ -1,8 +1,13 @@
 package com.voiceread.app.service
 
 import android.content.Context
+import android.os.StatFs
 import androidx.annotation.StringRes
 import com.voiceread.app.R
+import com.voiceread.cast.DirectorModel
+import com.voiceread.purify.PurifyPaths
+import com.voiceread.purify.SpeakerModels
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,6 +55,8 @@ data class ModelPackUiState(
  */
 class ModelDownloadManager(private val context: Context) {
     companion object {
+        const val PACK_SPEAKERS = "video_speakers"
+        const val PACK_VOCALS = "video_vocals"
         const val PACK_TTS_CUSTOM_VITS = "tts_custom_vits"
         const val PACK_TTS_17B_HQ = "tts_qwen3_17b_hq"
         private const val PREFS_NAME = "voiceread_model_prefs"
@@ -72,6 +79,46 @@ class ModelDownloadManager(private val context: Context) {
             PACK_TTS_CUSTOM_VITS -> R.string.short_custom
             PACK_TTS_17B_HQ -> R.string.short_flagship
             else -> R.string.short_local
+        }
+
+        internal fun directorPacks() = DirectorModel.entries.map { model ->
+            val (title, description) = when (model) {
+                DirectorModel.STANDARD -> R.string.director_standard to R.string.director_standard_hint
+                DirectorModel.DETAILED -> R.string.director_detailed to R.string.director_detailed_hint
+                DirectorModel.LIGHT -> R.string.director_light to R.string.director_light_hint
+            }
+            ModelPackUiState(
+                id = model.id, titleRes = title, subtitleRes = description,
+                category = ModelPackCategory.AI_DIRECTOR,
+                sizeLabel = model.displaySize, isRequired = false, isDownloaded = false,
+                files = listOf(hfFile(
+                    model.repo, model.fileName, "director/${model.fileName}",
+                    model.size / (1024f * 1024f), minBytes = model.size, sha256 = model.sha256
+                ))
+            )
+        }
+
+        internal fun videoPacks(): List<ModelPackUiState> {
+            fun github(path: String, relative: String, bytes: Long, sha: String): ModelFileSpec {
+                val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/$path"
+                return ModelFileSpec(relative, url, "https://ghfast.top/$url", bytes / 1048576f, bytes, sha)
+            }
+            return listOf(
+                ModelPackUiState(PACK_SPEAKERS, R.string.video_pack, R.string.video_pack_hint,
+                    ModelPackCategory.AUDIO_PURIFY, "45.6 MB", false, false, files = listOf(
+                        hfFile("csukuangfj/sherpa-onnx-pyannote-segmentation-3-0", "model.onnx",
+                            "speakers/segmentation.onnx", 5.72f, 5992913L,
+                            "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079"),
+                        github("speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
+                            "speakers/embedding.onnx", 39593762L,
+                            "f1ee61be04000b50392a63442e5dd9feaea7e81dddd494d3647cf1c3d88a1498")
+                    )),
+                ModelPackUiState(PACK_VOCALS, R.string.video_vocals, R.string.video_vocals_hint,
+                    ModelPackCategory.AUDIO_PURIFY, "29.7 MB", false, false, files = listOf(
+                        github("source-separation-models/UVR_MDXNET_9482.onnx", "speakers/vocals.onnx",
+                            29704738L, "9d78f8566fa8198065214ab628be1de966a500c57786695aa4b13e2b27a7727d")
+                    ))
+            )
         }
 
         private fun hfFile(
@@ -117,7 +164,8 @@ class ModelDownloadManager(private val context: Context) {
     )
     val activeTtsEngineId: StateFlow<String> = _activeTtsEngineId.asStateFlow()
 
-    @Volatile private var useMirrorSource: Boolean = false
+    @Volatile var useMirrorSource: Boolean = false
+        private set
 
     init {
         val effective = resolveEffectiveTtsEngineId()
@@ -137,7 +185,7 @@ class ModelDownloadManager(private val context: Context) {
     fun sileroVadFile(): File = File(modelsRoot, "purify/silero_vad.onnx")
     fun senseVoiceModelFile(): File = File(modelsRoot, "asr/model.int8.onnx")
     fun senseVoiceTokensFile(): File = File(modelsRoot, "asr/tokens.txt")
-    fun directorLlmFile(): File = File(modelsRoot, "director/Qwen3-0.6B-Q4_K_M.gguf")
+    fun directorLlmFile(model: DirectorModel): File = model.installedAt(modelsRoot)
 
     fun isBertCustomVitsReady(): Boolean {
         val dir = customVitsModelDir()
@@ -209,21 +257,38 @@ class ModelDownloadManager(private val context: Context) {
         prefs.edit().putString(KEY_ACTIVE_TTS, packId).apply()
     }
 
+    /** Run on the analysis worker, never on a Compose recomposition. */
+    fun speakerModels(separate: Boolean): SpeakerModels {
+        fun checked(spec: ModelFileSpec): File = File(modelsRoot, spec.relativePath).also {
+            require(it.length() == spec.minBytes && computeFileSha256(it) == spec.sha256)
+        }
+        val packs = videoPacks()
+        val files = packs.first().files
+        fun File.pathIfReady() = takeIf { it.isFile }?.absolutePath
+        return SpeakerModels(checked(files[0]), checked(files[1]),
+            if (separate) checked(packs.last().files.single()) else null,
+            PurifyPaths(gtcrnFile().pathIfReady(), sileroVadFile().pathIfReady(),
+                senseVoiceModelFile().pathIfReady(), senseVoiceTokensFile().pathIfReady()))
+    }
+
     fun isTtsCoreReady(): Boolean = isCustomVitsReady() || is17bReady()
-    fun isDirectorReady(): Boolean = directorLlmFile().isFile
+    fun isDirectorReady(model: DirectorModel): Boolean = directorLlmFile(model).let {
+        it.isFile && it.length() == model.size
+    }
 
     private fun isPackDownloaded(pack: ModelPackUiState): Boolean {
         if (pack.id == PACK_TTS_CUSTOM_VITS) return isCustomVitsReady()
+        if (pack.category == ModelPackCategory.AI_DIRECTOR) {
+            return DirectorModel.entries.any { it.id == pack.id && isDirectorReady(it) }
+        }
         return pack.files.all { f ->
             val target = File(modelsRoot, f.relativePath)
-            target.isFile && target.length() >= f.minBytes
+            target.isFile && if (f.sha256 != null) target.length() == f.minBytes else target.length() >= f.minBytes
         }
     }
 
     fun refreshStatus() {
-        _packs.value = _packs.value.map { pack ->
-            pack.copy(isDownloaded = isPackDownloaded(pack))
-        }
+        _packs.update { packs -> packs.map { it.copy(isDownloaded = isPackDownloaded(it)) } }
         val effective = resolveEffectiveTtsEngineId()
         if (effective != _activeTtsEngineId.value) {
             _activeTtsEngineId.value = effective
@@ -345,7 +410,10 @@ class ModelDownloadManager(private val context: Context) {
             }
             return@withContext
         }
-        updatePack(packId) { it.copy(isDownloading = true, progress = 0f, error = null) }
+        synchronized(this@ModelDownloadManager) {
+            if (_packs.value.any { it.id == packId && it.isDownloading }) return@withContext
+            updatePack(packId) { it.copy(isDownloading = true, progress = 0f, error = null) }
+        }
         try {
             val totalWeight = pack.files.sumOf { it.approxSizeMb.toDouble() }.coerceAtLeast(1.0)
             var completedWeight = 0.0
@@ -356,6 +424,12 @@ class ModelDownloadManager(private val context: Context) {
                 val alreadyValid = dst.isFile && dst.length() >= spec.minBytes &&
                     (spec.sha256.isNullOrBlank() || computeFileSha256(dst).equals(spec.sha256, ignoreCase = true))
                 if (!alreadyValid) {
+                    if (spec.sha256 != null) {
+                        val remaining = spec.minBytes - File(dst.path + ".part").length().coerceIn(0L, spec.minBytes)
+                        check(StatFs(modelsRoot.path).availableBytes >= remaining + 32L * 1024 * 1024) {
+                            context.getString(R.string.director_no_space)
+                        }
+                    }
                     val primary = if (useMirrorSource) spec.mirrorUrl else spec.primaryUrl
                     val fallback = if (useMirrorSource) spec.primaryUrl else spec.mirrorUrl
                     try {
@@ -407,6 +481,7 @@ class ModelDownloadManager(private val context: Context) {
 
     fun deletePack(packId: String) {
         val pack = _packs.value.firstOrNull { it.id == packId } ?: return
+        if (pack.isDownloading) return
         if (packId == PACK_TTS_CUSTOM_VITS) {
             runCatching { customVitsModelDir().deleteRecursively() }
         } else {
@@ -509,7 +584,7 @@ class ModelDownloadManager(private val context: Context) {
     }
 
     private fun updatePack(id: String, block: (ModelPackUiState) -> ModelPackUiState) {
-        _packs.value = _packs.value.map { if (it.id == id) block(it) else it }
+        _packs.update { packs -> packs.map { if (it.id == id) block(it) else it } }
     }
 
     private fun buildInitialPacks(): List<ModelPackUiState> {
@@ -520,7 +595,7 @@ class ModelDownloadManager(private val context: Context) {
                 subtitleRes = R.string.pack_custom_details,
                 category = ModelPackCategory.TTS_CORE,
                 sizeLabel = "~183 MB",
-                isRequired = true,
+                isRequired = false,
                 isDownloaded = false,
                 isLocalImportOnly = true,
                 files = listOf(
@@ -598,24 +673,7 @@ class ModelDownloadManager(private val context: Context) {
                     )
                 )
             ),
-            ModelPackUiState(
-                id = "director_qwen3_06b",
-                titleRes = R.string.pack_director,
-                subtitleRes = R.string.pack_director_details,
-                category = ModelPackCategory.AI_DIRECTOR,
-                sizeLabel = "~400 MB",
-                isRequired = false,
-                isDownloaded = false,
-                files = listOf(
-                    ModelFileSpec(
-                        relativePath = "director/Qwen3-0.6B-Q4_K_M.gguf",
-                        primaryUrl = "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf",
-                        mirrorUrl = "https://hf-mirror.com/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf",
-                        approxSizeMb = 400f
-                    )
-                )
-            )
-        )
+        ) + videoPacks() + directorPacks()
         return list.map { pack ->
             pack.copy(isDownloaded = isPackDownloaded(pack))
         }
