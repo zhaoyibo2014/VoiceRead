@@ -17,11 +17,11 @@
   </p>
 </div>
 
-**Android ARM64** · [Download the Android APK](https://github.com/zhaoyibo2014/VoiceRead/releases/tag/android-v1.0.0-alpha7)
+**Android ARM64** · [Download VoiceRead 1.0.0-alpha8 (APK)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha8-windows-1.0.2/VoiceRead-v1.0.0-alpha8-arm64.apk)
 
-**Windows x64** · [Download the desktop installer](https://github.com/zhaoyibo2014/VoiceRead/releases/tag/windows-v1.0.1) · [Usage and build instructions](windows/README.md)
+**Windows x64** · [Download VoiceRead 1.0.2 (EXE)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha8-windows-1.0.2/VoiceRead-1.0.2-Windows-x64-Setup.exe) · [Usage and build instructions](windows/README.md)
 
-Windows builds from this source support the same six interface languages as Android. The app follows the Windows display language at startup and shows 声阅 in Simplified Chinese, 聲閱 in Traditional Chinese and VoiceRead otherwise. The linked 1.0.1 installer predates this change.
+Windows 1.0.2 supports the same six interface languages as Android. The app follows the Windows display language at startup and shows 声阅 in Simplified Chinese, 聲閱 in Traditional Chinese and VoiceRead otherwise.
 
 ---
 

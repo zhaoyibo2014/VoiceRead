@@ -15,7 +15,7 @@ try {
     Copy-Item build\director\Release\voiceread_director.dll build\install\VoiceRead\lib\
     $image = 'build\image\VoiceRead'
     if (Test-Path $image) { Remove-Item -Recurse -Force $image }
-    & "$env:JAVA_HOME\bin\jpackage.exe" --type app-image --name VoiceRead --app-version 1.0.1 --dest build\image --icon VoiceRead.ico --input build\install\VoiceRead\lib --main-jar VoiceRead-1.0.1.jar --main-class com.voiceread.desktop.ReaderKt --add-modules java.desktop,java.logging,java.xml,java.management,jdk.charsets,jdk.unsupported --java-options "-Dfile.encoding=UTF-8" --java-options '-Djava.library.path=$APPDIR'
+    & "$env:JAVA_HOME\bin\jpackage.exe" --type app-image --name VoiceRead --app-version 1.0.2 --dest build\image --icon VoiceRead.ico --input build\install\VoiceRead\lib --main-jar VoiceRead-1.0.2.jar --main-class com.voiceread.desktop.ReaderKt --add-modules java.desktop,java.logging,java.xml,java.management,jdk.charsets,jdk.unsupported --java-options "-Dfile.encoding=UTF-8" --java-options '-Djava.library.path=$APPDIR'
     if ($LASTEXITCODE -ne 0) { throw 'jpackage failed' }
     $compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue
     $iscc = if ($compiler) { $compiler.Source } else { Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe' }

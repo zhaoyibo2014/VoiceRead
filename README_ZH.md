@@ -17,11 +17,11 @@
   </p>
 </div>
 
-**Android ARM64** · [下载安卓安装包](https://github.com/zhaoyibo2014/VoiceRead/releases/tag/android-v1.0.0-alpha7)
+**Android ARM64** · [下载 VoiceRead 1.0.0-alpha8 (APK)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha8-windows-1.0.2/VoiceRead-v1.0.0-alpha8-arm64.apk)
 
-**Windows x64 桌面版** · [下载安装程序](https://github.com/zhaoyibo2014/VoiceRead/releases/tag/windows-v1.0.1) · [使用与编译说明](windows/README.md)
+**Windows x64 桌面版** · [下载 VoiceRead 1.0.2 (EXE)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha8-windows-1.0.2/VoiceRead-1.0.2-Windows-x64-Setup.exe) · [使用与编译说明](windows/README.md)
 
-当前 Windows 源码构建与安卓端共用六种界面语言。启动时跟随 Windows 显示语言，简体中文显示「声阅」，繁体中文显示「聲閱」，其他语言显示 VoiceRead。这项改动尚未包含在上方的 1.0.1 安装包中。
+Windows 1.0.2 与安卓端共用六种界面语言。启动时跟随 Windows 显示语言，简体中文显示「声阅」，繁体中文显示「聲閱」，其他语言显示 VoiceRead。
 
 ---
 
