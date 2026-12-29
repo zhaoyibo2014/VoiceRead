@@ -75,14 +75,37 @@ object FastCastScanner {
         0xFF9333EA, 0xFF16A34A, 0xFFCA8A04, 0xFFDC2626, 0xFF0891B2
     )
 
-    private const val VERBS = "(?:道|说道|问道|笑道|冷笑道|怒道|喝道|轻语道|低声道|沉声道|淡淡道|开口道|回应道|回答道|叫道|喊道|传音道|安慰道|提醒道|解释道|柔声道|朗声道|惊呼道|叹道|冷声道|微笑道|念道|应道|挑明道|苦笑道|抚须道|大喜道|轻叹道|答道|回答|回应|问|说|答|喊|叫|反问|追问|解释|表示|补充|補充|說|問)"
+    private const val VERBS =
+        "(?:道|说道|說道|說著|說完|問道|問起|答曰|曰|開口|开口|说完|说着|嘀咕|低语|打趣|感叹|吩咐|嘱咐|催促|提醒|质疑|提议|" +
+        "问道|笑道|冷笑道|怒道|喝道|轻语道|低声道|沉声道|淡淡道|开口道|回应道|回答道|叫道|喊道|传音道|安慰道|提醒道|解释道|柔声道|" +
+        "朗声道|惊呼道|叹道|冷声道|微笑道|念道|应道|挑明道|苦笑道|抚须道|大喜道|轻叹道|答道|回答|回应|问|说|答|喊|叫|反问|追问|" +
+        "解释|表示|补充|補充|說|問)"
 
     private val INTRO_REGEX = Regex("""(?:名为|名叫|叫做|叫|乃是|正是|便是)([\u4E00-\u9FFF]{2,3})(?=[，。！？、\s]|的|之)""")
     private val GENDER_DEFINITIVE_FEMALE = Regex("""(?:她(?:名为|名叫|叫做|叫|乃是|正是|便是)|(?:师妹|师姐|美妇|少女|圣女|仙子|公主|姑娘|夫人|女子|女弟子|女修|神女)(?:[，,]?\s*)(?:名为|名叫|叫做|叫))([\u4E00-\u9FFF]{2,3})""")
     private val GENDER_DEFINITIVE_MALE = Regex("""(?:他(?:名为|名叫|叫做|叫|乃是|正是|便是)|(?:师兄|师弟|青年|少年|老者|大长老|家主|公子|少爷|男子)(?:名为|名叫|叫做|叫))([\u4E00-\u9FFF]{2,3})""")
     // Match a complete speech verb before trying the looser action + verb pattern.
     // Otherwise two-character names absorb the first character of "说道" or "笑道".
-    private const val SPEAKER = """([\u4E00-\u9FFF]{2,3}?)(?:(?:对|向|跟)[\u4E00-\u9FFF]{1,6})?"""
+    private const val COMPOUND =
+        "(?:东方|東方|欧阳|歐陽|南宫|南宮|慕容|司马|司馬|上官|诸葛|諸葛|司徒|独孤|獨孤|令狐|西门|西門|轩辕|軒轅|皇甫|长孙|" +
+        "長孫)"
+    private const val PERSON = """(?:$COMPOUND[\u4E00-\u9FFF]{1,2}?|[\u4E00-\u9FFF]{2,3}?)"""
+    private const val SPEAKER = """($PERSON)(?:(?:对|對|向|跟)[\u4E00-\u9FFF]{1,6})?"""
+    private val compoundSurname = Regex(COMPOUND)
+    // Separate action words from short names before trying loose speech tags.
+    private const val ACTION =
+        "(?:立刻|马上|突然|忽然|平静|嘴角|眉头|眼神|眼睛|目光|反问|平淡|淡淡|微微|轻轻|轻声|微笑|笑着|笑了|冷冷|忍不住|连忙|" +
+        "面对|一边|转身|沉声|缓缓|赶紧|摇头|摇了|点头|点了|看向|看着|望着|盯着|听着|瞪着|抬头|抬起|停顿|反应|脸色|面色|神色|" +
+        "开口|开玩笑|打来电话|压着|看了|侧过|忽地|想了想|摸了|皱眉|挑眉|交代|吩咐|再次|颔首|连声|大声|低声|问了|补了|[向对跟給给問问說说把被])"
+    // A colon may follow just the speaker or a short action instead of a speech verb.
+    private val ACTION_PRE = Regex("""(?<![\u4E00-\u9FFF])($PERSON)(?:$ACTION[^。！？“”「」"\n]{0,20}[，,：:]|[：:])\s*[“「"]""")
+    private val ACTION_POST = Regex("""[”」"]\s*($PERSON)$ACTION[^。！？“”「」"\n]{0,15}$VERBS[。！？，,；.]""")
+    private val actionStart = Regex("""^(?:$ACTION|$VERBS|[：:])""")
+    private val objectMarker = Regex("""(?:看[着向]|望[着向]|盯[着住]|听[到见过]|面[对向]|交代|吩咐|嘱咐|提醒|告诉|安慰|质问|询问|问|骂|[对對跟给把被向])""")
+    private val clauseBreak = Regex("[，,；;。！？]")
+    private val narrativeLead = Regex("""(?:名为|名為|叫作|叫做|所谓|所謂|称为|称作|写着|写下|印着|输入了?|搜[索尋]了?|那句|这句|这行|发了个)$""")
+    private val narrativeTail = Regex("""^(?:[一二三四五六七八九十两几]?个?字|一词|这个词|这句话|这一句|的(?:字样|意思|称号|名字|架子|微信|消息)|地一声|的一声|直响)""")
+
     private val DIRECT_PRE = Regex("""(?<![\u4E00-\u9FFF])$SPEAKER$VERBS[：:，,]\s*[“「"]""")
     private val DIRECT_POST = Regex("""[”」"]\s*$SPEAKER$VERBS[。！？，,；.]""")
     private val DLG_PRE_REGEX = Regex("""([\u4E00-\u9FFF]{2,3})[^。！？“”「」"\n]{0,14}$VERBS[：:]\s*[“「"]""")
@@ -93,7 +116,7 @@ object FastCastScanner {
 
     /**
      * 扫描本地 TXT 书籍全书主要人物（最多返回 旁白 + 前 30 实名角色 + 其他男/女兜底）。
-     * 按章流式读取，全过程仅占极低内存（< 15 MB），500 万字约 2~3 秒完成。
+     * 按章流式读取。长书会按章节抽样建立候选名单。
      */
     fun scanTxtBook(
         file: File,
@@ -137,7 +160,7 @@ object FastCastScanner {
         val nearFemale = HashMap<String, Int>(256)
         val nearMale = HashMap<String, Int>(256)
 
-        // 若全书超过 600 章，先做全书均匀抽样 300 章 + 前 120 章精扫，保证手机端 < 1.5s 出结果且主角覆盖 100%
+        // 长书保留前 150 章，再从其余章节中均匀抽样 250 章。
         val indicesToScan: List<Int> = if (chapterCount <= 420) {
             (0 until chapterCount).toList()
         } else {
@@ -175,22 +198,45 @@ object FastCastScanner {
                     }
                 }
             }
-            val directStarts = HashSet<Int>()
-            for (pattern in listOf(DIRECT_PRE, DIRECT_POST, DLG_PRE_REGEX, DLG_POST_REGEX)) {
-                for (m in pattern.findAll(ch)) {
-                    if (m.range.first in directStarts) continue
-                    val n = m.groupValues[1]
+            // Speech tags end or start at a quote. Only run the more expensive
+            // name/action patterns next to that quote, once per side.
+            val preTags = listOf(DIRECT_PRE, ACTION_PRE, DLG_PRE_REGEX).map {
+                it.toPattern().matcher(ch).useTransparentBounds(true)
+            }
+            val postTags = listOf(DIRECT_POST, ACTION_POST, DLG_POST_REGEX).map {
+                it.toPattern().matcher(ch)
+            }
+            fun recordTag(quote: Int, pre: Boolean, start: Int, end: Int) {
+                for (tag in if (pre) preTags else postTags) {
+                    tag.region(start, end)
+                    val matched = if (pre) tag.find() else tag.lookingAt()
+                    if (!matched) continue
+                    val n = tag.group(1) ?: continue
                     if (!isCandidateName(n)) continue
-                    if (pattern == DIRECT_PRE || pattern == DIRECT_POST) directStarts.add(m.range.first)
                     rawCounts[n] = (rawCounts[n] ?: 0) + 1
                     chapSpread.getOrPut(n) { HashSet() }.add(ci)
-                    accumulateNearGender(n, ch, m.range.first, nearFemale, nearMale)
-                    if ((pattern == DIRECT_PRE || pattern == DLG_PRE_REGEX) && n !in sampleLines) {
-                        QUOTE_REGEX.matchAt(ch, m.range.last)?.groupValues?.get(1)?.let { q ->
+                    accumulateNearGender(n, ch, tag.start(), nearFemale, nearMale)
+                    if (pre && n !in sampleLines) {
+                        QUOTE_REGEX.matchAt(ch, quote)?.groupValues?.get(1)?.let { q ->
                             if (q.length in 6..48) sampleLines[n] = "“$q”"
                         }
                     }
+                    break
                 }
+            }
+            var lastQuote = -1
+            for (i in ch.indices) {
+                val mark = ch[i]
+                if (mark !in "“”「」\"") continue
+                if (mark in "“「\"") {
+                    var at = i - 1
+                    while (at > lastQuote && ch[at].isWhitespace()) at--
+                    if (at > lastQuote && ch[at] in "：:，,") {
+                        recordTag(i, true, maxOf(lastQuote + 1, at - 32), i + 1)
+                    }
+                }
+                if (mark in "”」\"") recordTag(i, false, i, minOf(ch.length, i + 40))
+                lastQuote = i
             }
         }
 
@@ -369,7 +415,15 @@ object FastCastScanner {
 
         for (pIdx in paragraphs.indices) {
             val para = paragraphs[pIdx]
-            val quotes = if (clampedX == 1) emptyList() else QUOTE_REGEX.findAll(para).toList()
+            val quotes = if (clampedX == 1) emptyList() else QUOTE_REGEX.findAll(para).filterNot { match ->
+                // Quoted labels and written words belong to the surrounding narration.
+                val at = match.range.first
+                val end = match.range.last + 1
+                match.value.length <= 20 && (
+                    narrativeLead.containsMatchIn(para.substring((at - 5).coerceAtLeast(0), at)) ||
+                        narrativeTail.containsMatchIn(para.substring(end, (end + 6).coerceAtMost(para.length)))
+                )
+            }.toList()
             if (quotes.isEmpty()) {
                 updateMentioned(para)
                 for (seg in SentenceSplitter.splitForTts(para)) {
@@ -478,8 +532,29 @@ object FastCastScanner {
             return null
         }
 
+        // Look for the actor at a clause boundary. A later name can be the
+        // person addressed, watched or handed an object, even across a comma.
+        fun actor(text: String): CharacterProfile? {
+            if (text.isBlank()) return null
+            for (part in clauseBreak.split(text.takeLast(90)).asReversed()) {
+                val clause = part.trim()
+                if (clause.length < 2) continue
+                var subject: CharacterProfile? = null
+                for (candidate in namedAll) {
+                    if (clause.startsWith(candidate.canonicalName) &&
+                        candidate.canonicalName.length > (subject?.canonicalName?.length ?: 0)) subject = candidate
+                }
+                val cp = subject ?: continue
+                val rest = clause.substring(cp.canonicalName.length)
+                if (rest.startsWith("的") || rest.startsWith("和") || rest.startsWith("与")) continue
+                if (actionStart.containsMatchIn(rest) || objectMarker.containsMatchIn(rest)) return cp
+            }
+            return null
+        }
+
         fun speechSubject(tag: String): CharacterProfile? {
             if (!SPEECH_TAG.containsMatchIn(tag)) return null
+            actor(tag)?.let { return it }
             // In a tag such as "陆川对沈若兰说", the name after 对 is the addressee.
             val subject = tag.substringBefore('对').substringBefore('向').substringBefore('跟')
             return matchExplicit(subject) ?: when {
@@ -497,13 +572,20 @@ object FastCastScanner {
         if (preQuoteText.lastOrNull() in listOf('：', ':', '，', ',')) {
             speechSubject(before)?.let { return it }
         } else if (preQuoteText.isEmpty() && (prevPara.endsWith('：') || prevPara.endsWith(':'))) {
-            speechSubject(SENTENCE_END.split(prevPara).last().trim())?.let { return it }
+            val intro = SENTENCE_END.split(prevPara).last().trim()
+            (speechSubject(intro) ?: actor(intro))?.let { return it }
         }
         speechSubject(postQuoteText)?.let { return it }
         speechSubject(before)?.let { return it }
         if (before.isEmpty() && postQuoteText.isEmpty() && nextPara.isNotEmpty()) {
             val tag = SENTENCE_END.split(nextPara.take(18), limit = 2).first().trim()
             speechSubject(tag)?.let { return it }
+        }
+
+        actor(before)?.let { return it }
+        if (preQuoteText.isBlank() && postQuoteText.isBlank() && prevPara.none { it in "“「\"" }) {
+            val intro = SENTENCE_END.split(prevPara.trimEnd('。', '！', '？', '；')).last().trim()
+            (speechSubject(intro) ?: actor(intro))?.let { return it }
         }
 
         // 1. 同行引号前实名或称谓
@@ -534,8 +616,14 @@ object FastCastScanner {
     }
 
     private fun isCandidateName(name: String): Boolean {
-        if (name.length !in 2..3) return false
-        if (name[0] !in SURNAMES) return false
+        if (name.length in 3..4 && compoundSurname.matches(name.take(2))) {
+            return name.drop(2).none { it in STOP_CHARS && it !in "小少一" }
+        }
+        if (name.length !in 2..3 || name[0] !in SURNAMES) return false
+        if (name.length == 3 && name[0] !in STOP_CHARS) {
+            if (name[1] in "小一二三四五六七八九十") return name[2] !in STOP_CHARS
+            if (name[1] !in STOP_CHARS && name[2] == '一') return true
+        }
         return name.none { it in STOP_CHARS }
     }
 
