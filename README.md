@@ -17,7 +17,9 @@
   </p>
 </div>
 
-**Windows x64** · [Download the desktop installer](https://github.com/zhaoyibo2014/VoiceRead/releases/tag/windows-v1.0.0) · [Usage and build instructions](windows/README.md)
+**Android ARM64** · [Download the Android APK](https://github.com/zhaoyibo2014/VoiceRead/releases/tag/android-v1.0.0-alpha7)
+
+**Windows x64** · [Download the desktop installer](https://github.com/zhaoyibo2014/VoiceRead/releases/tag/windows-v1.0.1) · [Usage and build instructions](windows/README.md)
 
 ---
 

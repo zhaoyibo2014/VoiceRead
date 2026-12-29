@@ -17,7 +17,9 @@
   </p>
 </div>
 
-**Windows x64 桌面版** · [下载安装程序](https://github.com/zhaoyibo2014/VoiceRead/releases/tag/windows-v1.0.0) · [使用与编译说明](windows/README.md)
+**Android ARM64** · [下载安卓安装包](https://github.com/zhaoyibo2014/VoiceRead/releases/tag/android-v1.0.0-alpha7)
+
+**Windows x64 桌面版** · [下载安装程序](https://github.com/zhaoyibo2014/VoiceRead/releases/tag/windows-v1.0.1) · [使用与编译说明](windows/README.md)
 
 ---
 

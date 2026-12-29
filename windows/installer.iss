@@ -1,7 +1,7 @@
 [Setup]
 AppId=VoiceRead.Windows
 AppName=VoiceRead
-AppVersion=1.0.0
+AppVersion=1.0.1
 AppPublisher=VoiceRead
 DefaultDirName={localappdata}\Programs\VoiceRead
 DefaultGroupName=VoiceRead
@@ -12,7 +12,7 @@ MinVersion=10.0.17763
 UninstallDisplayIcon={app}\VoiceRead.exe
 SetupIconFile=VoiceRead.ico
 OutputDir=build\release
-OutputBaseFilename=VoiceRead-1.0.0-Windows-x64-Setup
+OutputBaseFilename=VoiceRead-1.0.1-Windows-x64-Setup
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern

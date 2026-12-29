@@ -16,8 +16,8 @@ android {
         targetSdk = 35
         // Keep dependency translations from selecting a language the reader does not support.
         resourceConfigurations += listOf("en", "zh", "b+zh+Hant", "ja", "ko", "es")
-        versionCode = 6
-        versionName = "1.0.0-alpha6"
+        versionCode = 7
+        versionName = "1.0.0-alpha7"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

@@ -2,7 +2,7 @@ plugins {
     kotlin("jvm")
     application
 }
-version = "1.0.0"
+version = "1.0.1"
 kotlin {
     jvmToolchain(17)
     sourceSets.main {
