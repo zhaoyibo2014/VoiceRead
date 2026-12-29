@@ -1,0 +1,52 @@
+// The Start menu resolves string 101 using the current Windows display language.
+#pragma code_page(65001)
+LANGUAGE 0x09, 0x01
+STRINGTABLE
+BEGIN
+    101 L"VoiceRead"
+END
+
+// Simplified Chinese (China, Singapore)
+LANGUAGE 0x04, 0x02
+STRINGTABLE
+BEGIN
+    101 L"声阅"
+END
+LANGUAGE 0x04, 0x04
+STRINGTABLE
+BEGIN
+    101 L"声阅"
+END
+
+// Traditional Chinese (Taiwan, Hong Kong, Macao)
+LANGUAGE 0x04, 0x01
+STRINGTABLE
+BEGIN
+    101 L"聲閱"
+END
+LANGUAGE 0x04, 0x03
+STRINGTABLE
+BEGIN
+    101 L"聲閱"
+END
+LANGUAGE 0x04, 0x05
+STRINGTABLE
+BEGIN
+    101 L"聲閱"
+END
+
+LANGUAGE 0x11, 0x01
+STRINGTABLE
+BEGIN
+    101 L"VoiceRead"
+END
+LANGUAGE 0x12, 0x01
+STRINGTABLE
+BEGIN
+    101 L"VoiceRead"
+END
+LANGUAGE 0x0a, 0x03
+STRINGTABLE
+BEGIN
+    101 L"VoiceRead"
+END

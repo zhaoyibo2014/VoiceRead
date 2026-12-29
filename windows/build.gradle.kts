@@ -21,3 +21,11 @@ tasks.jar {
     manifest.attributes("Main-Class" to application.mainClass.get(),
         "Class-Path" to configurations.runtimeClasspath.get().files.joinToString(" ") { it.name })
 }
+
+// Reuse the app name, shared engine messages and common labels without the Android SDK.
+tasks.processResources {
+    from("../app/src/main/res") {
+        include("values*/strings.xml")
+        into("shared")
+    }
+}

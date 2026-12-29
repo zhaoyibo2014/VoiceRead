@@ -30,6 +30,18 @@ class DesktopTest {
         }
     }
 
+    @Test fun preparedCastSurvivesReopeningButNotReplacingTheBook() {
+        val source = temp.newFile("城南.txt")
+        source.writeText("第一章 早晨\n陆川说：“早上好。”\n“你好。”沈若兰答道。")
+        val progress = mutableListOf<Int>()
+        Book.open(source, temp.root).analyze(null, null, {}) { progress.add(it) }
+        assertEquals(listOf(0, 1), progress)
+        val spoken = Book.open(source, temp.root).script(0).filter { it.isDialogue }
+        assertEquals(listOf("陆川", "沈若兰"), spoken.map { it.characterName })
+        source.writeText("夜幕降临。")
+        assertEquals("夜幕降临。", Book.open(source, temp.root).script(0).single().text)
+    }
+
     @Test fun readEpubInSpineOrder() {
         val file = temp.newFile("小说.epub")
         val entries = mapOf(

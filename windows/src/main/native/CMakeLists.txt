@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(voiceread_locale LANGUAGES C RC)
+find_package(JNI REQUIRED)
+add_library(voiceread_locale SHARED language.c names.rc)
+target_include_directories(voiceread_locale PRIVATE ${JNI_INCLUDE_DIRS})
+set_property(TARGET voiceread_locale PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+target_link_libraries(voiceread_locale PRIVATE advapi32)

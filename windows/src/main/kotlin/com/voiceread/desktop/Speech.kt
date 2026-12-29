@@ -1,5 +1,6 @@
 package com.voiceread.desktop
 
+import com.voiceread.desktop.Ui.*
 import com.voiceread.book.ChineseTextNormalizer
 import com.voiceread.tts.CustomVitsWithBertEngine
 import java.io.ByteArrayInputStream
@@ -22,7 +23,7 @@ internal class SystemVoice : AutoCloseable {
     private val input = process.outputStream.bufferedWriter(Charsets.US_ASCII)
     private val output = process.inputStream.bufferedReader(Charsets.US_ASCII)
     private val voices = try {
-        decode(checkNotNull(output.readLine()) { "系统语音无法启动，请在 Windows 中安装语音包。" }).lines().map { it.split('\t', limit = 2) }
+        decode(output.readLine() ?: throw ReaderError(VOICE_UNAVAILABLE)).lines().map { it.split('\t', limit = 2) }
     } catch (error: Exception) {
         close()
         throw error
@@ -33,7 +34,7 @@ internal class SystemVoice : AutoCloseable {
         val language = if (chinese) "zh" else "en"
         val matches = voices.indices.filter { voices[it].first().startsWith(language, ignoreCase = true) }
         if (matches.isNotEmpty()) return matches[sid % matches.size]
-        check(!chinese) { "请安装 Windows 中文桌面语音，或在「朗读音色」导入本地模型包。" }
+        if (chinese) throw ReaderError(NEED_CHINESE)
         return sid % voices.size
     }
 
@@ -43,8 +44,11 @@ internal class SystemVoice : AutoCloseable {
         input.write(listOf(voiceIndex.toString(), encode(file.absolutePath), encode(text)).joinToString(" "))
         input.newLine()
         input.flush()
-        val reply = output.readLine() ?: error("Windows 语音进程已退出。")
-        check(reply == "OK") { if (reply.startsWith("ERROR ")) decode(reply.removePrefix("ERROR ")) else reply }
+        val reply = output.readLine() ?: throw ReaderError(SPEECH_EXITED)
+        if (reply != "OK") {
+            val detail = if (reply.startsWith("ERROR ")) decode(reply.removePrefix("ERROR ")) else reply
+            throw ReaderError(NO_AUDIO, IllegalStateException(detail))
+        }
     }
 
     override fun close() {
@@ -65,7 +69,7 @@ internal class Voices(private val home: File) : AutoCloseable {
     private fun model(path: String): CustomVitsWithBertEngine {
         if (loaded != path || engine == null) {
             val next = CustomVitsWithBertEngine.load(path)
-                ?: error("模型加载失败：" + CustomVitsWithBertEngine.lastError)
+                ?: throw ReaderError(BERT_INIT_FAILED, IllegalStateException(CustomVitsWithBertEngine.lastError))
             engine?.release()
             engine = next
             loaded = path
@@ -91,7 +95,7 @@ internal class Voices(private val home: File) : AutoCloseable {
                 ZipFile(zip).use { archive ->
                     val files = archive.entries().asSequence().filterNot { it.isDirectory }.toList()
                     val bert = files.singleOrNull { it.name.substringAfterLast('/') == "bert_zh_int8.onnx" }
-                        ?: error("请选择带有 bert_zh_int8.onnx 的真 BERT 模型包。")
+                        ?: throw ReaderError(BERT_MISSING)
                     val prefix = bert.name.removeSuffix("bert_zh_int8.onnx")
                     val allowed = setOf("bert_zh_int8.onnx", "melo_2female_bert_fp32.onnx", "melo_3spk_bert_fp32.onnx",
                         "vits_bert_fp32.onnx", "model.onnx", "bert_tokenizer/vocab.txt", "vocab.txt", "symbols.txt",
@@ -103,15 +107,17 @@ internal class Voices(private val home: File) : AutoCloseable {
                         val name = entry.name.removePrefix(prefix)
                         if (name !in allowed) continue
                         total += entry.size
-                        require(entry.size in 1..536870912L && total <= 1073741824L) { "模型包大小异常。" }
+                        if (entry.size !in 1..536870912L || total > 1073741824L) throw ReaderError(INVALID_SIZE)
                         val out = File(stage, name)
-                        require(!out.exists()) { "模型包有重复文件。" }
+                        if (out.exists()) throw ReaderError(DUPLICATE)
                         out.parentFile.mkdirs()
                         archive.getInputStream(entry).use { stream -> Files.copy(stream, out.toPath()) }
                     }
                 }
-                require(CustomVitsWithBertEngine.isSupportedDir(stage)) { "模型包不完整。" }
+                if (!CustomVitsWithBertEngine.isSupportedDir(stage)) throw ReaderError(INCOMPLETE)
                 Files.move(stage.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: java.util.zip.ZipException) {
+                throw ReaderError(ZIP_UNREADABLE, e)
             } finally { stage.deleteRecursively() }
         }
         model(destination.path)
@@ -135,7 +141,7 @@ internal class Voices(private val home: File) : AutoCloseable {
         try {
             if (useModel) renderModel(model(modelPath), text, sid, tmp)
             else system!!.render(text, voiceIndex, tmp)
-            check(tmp.length() > 44) { "语音引擎没有生成音频，请检查系统语音或模型包。" }
+            if (tmp.length() <= 44) throw ReaderError(NO_AUDIO)
             Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally { tmp.delete() }
         if (writes++ % 24 == 0) {
@@ -160,7 +166,9 @@ internal class Voices(private val home: File) : AutoCloseable {
             }
             true
         }
-        check(result == 0 && pcm.size() > 0) { CustomVitsWithBertEngine.lastError.ifEmpty { "此句没有生成语音。" } }
+        if (result != 0 || pcm.size() == 0) {
+            throw ReaderError(BERT_SYNTHESIS_FAILED, IllegalStateException(CustomVitsWithBertEngine.lastError))
+        }
         val format = AudioFormat(model.sampleRate.toFloat(), 16, 1, true, false)
         AudioInputStream(ByteArrayInputStream(pcm.toByteArray()), format, pcm.size() / 2L).use {
             AudioSystem.write(it, AudioFileFormat.Type.WAVE, file)
@@ -169,6 +177,8 @@ internal class Voices(private val home: File) : AutoCloseable {
 
     override fun close() {
         engine?.release()
+        engine = null
         system?.close()
+        system = null
     }
 }

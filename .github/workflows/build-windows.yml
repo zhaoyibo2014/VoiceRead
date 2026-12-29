@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'windows/**'
+      - 'app/src/main/res/values*/strings.xml'
       - 'core-book-engine/**'
       - 'core-cast-analyzer/**'
       - 'core-tts-native/src/main/kotlin/**'
@@ -31,14 +32,22 @@ jobs:
         run: |
           $installer = (Get-Item windows/build/release/*.exe).FullName
           $dest = Join-Path $env:RUNNER_TEMP 'VoiceRead installed'
-          $setup = Start-Process $installer -ArgumentList @('/VERYSILENT','/NORESTART',('/DIR="' + $dest + '"')) -Wait -PassThru
+          $log = Join-Path $env:RUNNER_TEMP 'voiceread-install.log'
+          $setup = Start-Process $installer -ArgumentList @('/VERYSILENT','/NORESTART',('/DIR="' + $dest + '"'),('/LOG="' + $log + '"')) -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
+          if (Select-String -Path $log -SimpleMatch 'Could not set the localized Start menu shortcut name') {
+            throw 'Start menu localization failed'
+          }
           $report = Join-Path $env:RUNNER_TEMP 'voice-check.txt'
           $app = Start-Process (Join-Path $dest 'VoiceRead.exe') -ArgumentList @('--verify-install',('"' + $report + '"')) -PassThru
           if (!$app.WaitForExit(120000)) { $app.Kill(); throw 'Installed app timed out' }
           $result = Get-Content $report -Raw
           Write-Host $result
           if ($app.ExitCode -ne 0 -or !$result.StartsWith('PASS:')) { throw 'Installed app verification failed' }
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VoiceRead.Windows_is1'
+          if ($entry.DisplayIcon -ne (Join-Path $dest 'VoiceRead.exe') -or $entry.DisplayName -notin @('VoiceRead','声阅','聲閱')) {
+            throw 'Installed app name or launcher path did not match'
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: VoiceRead-Windows-x64

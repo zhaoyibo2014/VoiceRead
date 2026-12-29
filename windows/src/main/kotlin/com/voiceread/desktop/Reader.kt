@@ -1,6 +1,9 @@
 package com.voiceread.desktop
 
+import com.voiceread.desktop.Ui.*
+import com.voiceread.cast.DirectorModel
 import com.voiceread.cast.ScriptLine
+import java.net.URI
 import java.awt.*
 import java.awt.datatransfer.DataFlavor
 import java.awt.event.*
@@ -17,7 +20,19 @@ private val teal = Color(11, 97, 81)
 private val paper = Color(255, 253, 248)
 private fun pad(v: Int, h: Int) = EmptyBorder(v, h, v, h)
 
-internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRead") {
+internal fun speakerLabel(line: ScriptLine): String = when {
+    !line.isDialogue -> NARRATOR()
+    line.characterId.startsWith("char_") -> line.characterName
+    else -> DIALOGUE()
+}
+
+internal fun filePicker(title: Ui, description: String, vararg extensions: String) = JFileChooser().apply {
+    dialogTitle = title().removeSuffix("…")
+    approveButtonText = OPEN_FILE()
+    fileFilter = FileNameExtensionFilter(description, *extensions)
+}
+
+internal class Reader(private val library: Library) : JFrame(APP_NAME()) {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "reader-audio").apply { isDaemon = true } }
     private val revision = AtomicLong()
     private val voices = Voices(library.home)
@@ -25,28 +40,32 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
     private var bookKey = ""
     private var updating = false
     private var busy = false
+    private var analyzing = false
     private var chapter = 0
     private var script = emptyList<ScriptLine>()
     private val shelf = DefaultListModel<File>()
     private val books = JList(shelf)
     private val chapters = JComboBox<String>()
     private val lines = JList<String>()
-    private val titleLabel = JLabel("选择一本书")
-    private val status = JLabel("打开或拖入 TXT、EPUB 文件")
+    private val titleLabel = JLabel(SELECT_BOOK())
+    private val status = JTextArea(DROP_BOOK(), 2, 1).apply {
+        font = UIManager.getFont("Label.font")
+        isEditable = false
+        isOpaque = false
+        lineWrap = true
+        wrapStyleWord = true
+    }
     private val voiceLabel = JLabel()
-    private val play = JButton("朗读")
-    private val cache = JButton("缓存本章")
-    private val pause = JButton("暂停")
+    private val play = JButton(PLAY())
+    private val cache = JButton(CACHE_CHAPTER())
+    private val pause = JButton(PAUSE())
 
     init {
         defaultCloseOperation = DISPOSE_ON_CLOSE
-        minimumSize = Dimension(740, 480)
-        size = Dimension(1000, 680)
-        setLocationRelativeTo(null)
         val icon = javaClass.getResource("/ic_launcher.png")
         if (icon != null) iconImage = ImageIcon(icon).image
         val sidebar = JPanel(BorderLayout(0, 12)).apply { border = pad(18, 12) }
-        val heading = JLabel("我的书架").apply { font = font.deriveFont(Font.BOLD, 17f) }
+        val heading = JLabel(TAB_LIBRARY()).apply { font = font.deriveFont(Font.BOLD, 17f) }
         sidebar.add(heading, BorderLayout.NORTH)
         books.selectionMode = ListSelectionModel.SINGLE_SELECTION
         books.cellRenderer = object : DefaultListCellRenderer() {
@@ -56,7 +75,8 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
                     .apply { (this as JLabel).border = pad(9, 8) }
         }
         sidebar.add(JScrollPane(books), BorderLayout.CENTER)
-        sidebar.add(JButton("打开电子书…").apply { addActionListener { chooseBook() } }, BorderLayout.SOUTH)
+        val openButton = JButton(OPEN_BOOK()).apply { addActionListener { chooseBook() } }
+        sidebar.add(openButton, BorderLayout.SOUTH)
 
         val header = JPanel(BorderLayout(0, 9)).apply { border = pad(15, 0) }
         titleLabel.font = titleLabel.font.deriveFont(Font.BOLD, 23f)
@@ -90,8 +110,8 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
         val controls = JPanel(FlowLayout(FlowLayout.LEADING, 6, 4))
         listOf(play, pause, cache).forEach { controls.add(it) }
         val bottom = JPanel(BorderLayout()).apply {
-            add(controls, BorderLayout.WEST)
-            add(voiceLabel, BorderLayout.EAST)
+            add(controls, BorderLayout.CENTER)
+            add(voiceLabel, BorderLayout.LINE_END)
             add(status, BorderLayout.SOUTH)
             border = pad(8, 0)
         }
@@ -101,21 +121,43 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
             add(JScrollPane(lines), BorderLayout.CENTER)
             add(bottom, BorderLayout.SOUTH)
         }
-        add(JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebar, content).apply { dividerLocation = 205 })
+        val sidebarWidth = maxOf(205, openButton.preferredSize.width + 24)
+        val voiceWidth = maxOf(JLabel(SYSTEM_VOICE()).preferredSize.width, JLabel(LOCAL_VOICES()).preferredSize.width)
+        val controlsWidth = controls.preferredSize.width + voiceWidth + 44
+        minimumSize = Dimension(maxOf(740, sidebarWidth + controlsWidth + 36), 480)
+        size = Dimension(maxOf(1000, minimumSize.width), 680)
+        setLocationRelativeTo(null)
+        content.minimumSize = Dimension(controlsWidth, 0)
+        sidebar.minimumSize = Dimension(sidebarWidth, 0)
+        add(JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebar, content).apply { dividerLocation = sidebarWidth })
         jMenuBar = JMenuBar().apply {
-            add(JMenu("文件").apply {
-                add(JMenuItem("打开电子书…").apply {
+            add(JMenu(FILE_MENU()).apply {
+                add(JMenuItem(OPEN_BOOK()).apply {
                     accelerator = KeyStroke.getKeyStroke(KeyEvent.VK_O, InputEvent.CTRL_DOWN_MASK)
                     addActionListener { chooseBook() }
                 })
             })
-            add(JMenu("朗读音色").apply {
-                add(JMenuItem("导入本地双声线模型包…").apply { addActionListener { choosePack() } })
-                add(JMenuItem("使用 Windows 系统语音").apply { addActionListener {
+            add(JMenu(TAB_VOICES()).apply {
+                add(JMenuItem(IMPORT_PACK()).apply { addActionListener { choosePack() } })
+                add(JMenuItem(USE_WINDOWS()).apply { addActionListener {
                     stop()
                     library.put("model" to "")
                     updateVoice()
                 } })
+            })
+            add(JMenu(PACK_DIRECTOR()).apply {
+                add(JMenuItem(DIRECTOR_START_RULES()).apply { addActionListener { analyze(null) } })
+                addSeparator()
+                for (model in listOf(DirectorModel.DETAILED, DirectorModel.STANDARD, DirectorModel.LIGHT)) {
+                    val label = when (model) {
+                        DirectorModel.DETAILED -> DIRECTOR_DETAILED()
+                        DirectorModel.STANDARD -> DIRECTOR_STANDARD()
+                        DirectorModel.LIGHT -> DIRECTOR_LIGHT()
+                    }
+                    add(JMenuItem("$label · ${model.displaySize}…").apply {
+                        addActionListener { analyze(model) }
+                    })
+                }
             })
         }
         rootPane.transferHandler = object : TransferHandler() {
@@ -137,10 +179,10 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
             if (!updating && chapters.selectedIndex >= 0) {
                 stop()
                 val index = chapters.selectedIndex
-                task("正在读取章节…") { ticket ->
+                task(READING_CHAPTER()) { ticket ->
                     val selected = checkNotNull(book)
                     val next = selected.script(index)
-                    ui(ticket) { display(index, next, 0); status.text = "已定位到所选章节" }
+                    ui(ticket) { display(index, next, 0); status.text = CHAPTER_SELECTED() }
                 }
             }
         }
@@ -151,7 +193,10 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
             }
         }
         play.addActionListener { listen(false) }
-        pause.addActionListener { stop(); status.text = "已暂停，可从当前句继续" }
+        pause.addActionListener {
+            status.text = if (analyzing) ANALYSIS_PAUSED() else READING_PAUSED()
+            stop()
+        }
         cache.addActionListener { listen(true) }
         addWindowListener(object : WindowAdapter() {
             override fun windowClosed(e: WindowEvent?) {
@@ -167,33 +212,82 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
         if (recent.isFile) open(recent)
     }
 
+    private fun chooseDirector(model: DirectorModel): File? {
+        val saved = File(library.get(model.id)).takeIf { it.isFile }
+        val options = listOfNotNull(saved?.let { USE_PREVIOUS }, SELECT_FILE, DOWNLOAD_LINK, CANCEL)
+        val labels = options.map { it() }.toTypedArray()
+        val selected = JOptionPane.showOptionDialog(this,
+            DIRECTOR_HINT() + "\n" + model.fileName + " · " + model.displaySize,
+            PACK_DIRECTOR(), JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null,
+            labels, labels.first())
+        return when (options.getOrNull(selected)) {
+            USE_PREVIOUS -> saved
+            SELECT_FILE -> {
+                val chooser = filePicker(SELECT_FILE, model.fileName, "gguf")
+                if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+            }
+            DOWNLOAD_LINK -> {
+                runCatching { Desktop.getDesktop().browse(URI(model.url)) }
+                    .onFailure { JOptionPane.showInputDialog(this, OPEN_BROWSER(), PACK_DIRECTOR(),
+                        JOptionPane.PLAIN_MESSAGE, null, null, model.url) }
+                null
+            }
+            else -> null
+        }
+    }
+
+    private fun analyze(model: DirectorModel?) {
+        val current = book ?: return JOptionPane.showMessageDialog(this, OPEN_FIRST(), APP_NAME(), JOptionPane.INFORMATION_MESSAGE)
+        val file = if (model != null) chooseDirector(model) ?: return else null
+        val index = chapter
+        val position = lines.selectedIndex
+        task(ANALYZING(), analysis = true) { ticket ->
+            voices.close()
+            current.analyze(model, file, { check(revision.get() == ticket) }) { done ->
+                ui(ticket) { status.text = DIRECTOR_PROGRESS(done, current.chapters.size) }
+            }
+            val next = current.script(index)
+            ui(ticket) {
+                if (model != null && file != null) library.put(model.id to file.absolutePath)
+                display(index, next, position)
+                status.text = SCRIPT_SAVED(current.chapters.size)
+            }
+        }
+    }
+
     private fun chooseBook() {
-        val chooser = JFileChooser().apply { fileFilter = FileNameExtensionFilter("电子书 (*.txt, *.epub)", "txt", "epub") }
+        val chooser = filePicker(OPEN_BOOK, BOOK_FILTER(), "txt", "epub")
         if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) open(chooser.selectedFile)
     }
 
     private fun choosePack() {
-        val chooser = JFileChooser().apply { fileFilter = FileNameExtensionFilter("双声线模型 (*.zip)", "zip") }
+        val chooser = filePicker(IMPORT_PACK, MODEL_FILTER(), "zip")
         if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return
         val zip = chooser.selectedFile
-        task("正在校验并载入模型…") { ticket ->
+        task(CHECKING_PACK()) { ticket ->
             val model = voices.importPack(zip)
             ui(ticket) {
                 library.put("model" to model.absolutePath)
                 updateVoice()
-                status.text = "模型已就绪，旁白与对白将分别使用两种音色"
+                status.text = MODEL_READY()
             }
         }
     }
 
     private fun updateVoice() {
-        voiceLabel.text = if (library.get("model").isBlank()) "Windows 系统语音" else "本地双声线"
+        voiceLabel.text = if (library.get("model").isBlank()) SYSTEM_VOICE() else LOCAL_VOICES()
     }
 
     internal fun open(input: File) {
-        val file = input.canonicalFile
-        task("正在打开 " + file.name + "…") { ticket ->
-            val next = Book.open(file)
+        task(OPENING(input.name)) { ticket ->
+            val file = input.canonicalFile
+            val next = try {
+                Book.open(file, library.home)
+            } catch (e: ReaderError) {
+                throw e
+            } catch (e: Exception) {
+                throw ReaderError(BOOK_UNREADABLE, e)
+            }
             val key = digest(file.path.toByteArray())
             val pos = library.get("position." + key).split(",")
             val index = (pos.firstOrNull()?.toIntOrNull() ?: 0).coerceIn(next.chapters.indices)
@@ -208,7 +302,7 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
                 chapters.model = DefaultComboBoxModel(next.chapters.toTypedArray())
                 updating = false
                 display(index, nextLines, pos.getOrNull(1)?.toIntOrNull() ?: 0)
-                status.text = if (nextLines.isEmpty()) "本章没有可朗读的正文" else "已打开 · 共 " + next.chapters.size + " 章"
+                status.text = if (nextLines.isEmpty()) EMPTY_CHAPTER() else BOOK_OPENED(next.chapters.size)
             }
         }
     }
@@ -218,7 +312,7 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
         chapter = index
         script = next
         chapters.selectedIndex = index
-        lines.setListData(next.map { (if (it.isDialogue) "对白　" else "旁白　") + it.text }.toTypedArray())
+        lines.setListData(next.map { speakerLabel(it) + "　" + it.text }.toTypedArray())
         if (next.isNotEmpty()) selectLine(position.coerceIn(next.indices))
         updating = false
         savePosition()
@@ -248,7 +342,7 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
         val firstLine = if (cacheOnly) 0 else lines.selectedIndex.coerceAtLeast(0)
         val firstScript = script
         val model = library.get("model")
-        task(if (cacheOnly) "正在缓存本章…" else "正在准备语音…") { ticket ->
+        task(if (cacheOnly) CACHE_START() else SPEECH_START()) { ticket ->
             val lastChapter = if (cacheOnly) firstChapter else current.chapters.lastIndex
             for (c in firstChapter..lastChapter) {
                 if (ticket != revision.get()) return@task
@@ -260,9 +354,12 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
                     val line = chapterLines[i]
                     ui(ticket) {
                         if (!cacheOnly) selectLine(i)
-                        status.text = (if (cacheOnly) "正在缓存 " else "正在朗读 ") + (i + 1) + " / " + chapterLines.size
+                        status.text = if (cacheOnly) CACHE_PROGRESS(i + 1, chapterLines.size)
+                            else READ_PROGRESS(i + 1, chapterLines.size)
                     }
-                    val wav = voices.wav(line.text, if (line.isDialogue) 1 else 0, model)
+                    val rank = line.characterId.substringAfter("char_", "").substringBefore('_').toIntOrNull()
+                    val slot = if (!line.isDialogue) 0 else rank ?: 1
+                    val wav = voices.wav(line.text, if (model.isBlank()) slot else slot % 2, model)
                     if (!cacheOnly && ticket == revision.get()) {
                         AudioSystem.getAudioInputStream(wav).use { audio ->
                             AudioSystem.getClip().use { clip ->
@@ -275,13 +372,14 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
                     }
                 }
             }
-            ui(ticket) { status.text = if (cacheOnly) "本章已缓存" else "全书朗读完毕" }
+            ui(ticket) { status.text = if (cacheOnly) CACHED() else READ_FINISHED() }
         }
     }
 
     private fun stop() {
         revision.incrementAndGet()
         busy = false
+        analyzing = false
         updateButtons()
     }
 
@@ -291,18 +389,25 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
         pause.isEnabled = busy
     }
 
-    private fun task(message: String, action: (Long) -> Unit) {
+    private fun task(message: String, analysis: Boolean = false, action: (Long) -> Unit) {
         val ticket = revision.incrementAndGet()
         busy = true
+        analyzing = analysis
         status.text = message
         updateButtons()
         worker.execute {
             try {
                 if (revision.get() == ticket) action(ticket)
             } catch (error: Exception) {
-                ui(ticket) { status.text = "操作失败：" + (error.message ?: error.javaClass.simpleName) }
+                val description = when (error) {
+                    is ReaderError -> error.message
+                    is javax.sound.sampled.LineUnavailableException, is javax.sound.sampled.UnsupportedAudioFileException -> AUDIO_UNAVAILABLE()
+                    is java.io.IOException -> FILE_ERROR()
+                    else -> if (analysis) DIRECTOR_FAILED() else FAILED()
+                }
+                ui(ticket) { status.text = description }
             } finally {
-                ui(ticket) { busy = false; updateButtons() }
+                ui(ticket) { busy = false; analyzing = false; updateButtons() }
             }
         }
     }
@@ -314,13 +419,18 @@ internal class Reader(private val library: Library) : JFrame("声阅 · VoiceRea
 fun main(args: Array<String>) {
     System.setProperty("javax.xml.accessExternalDTD", "")
     System.setProperty("javax.xml.accessExternalSchema", "")
+    val language = Language.match(WindowsLanguage.preferences())
+    SwingUtilities.invokeAndWait {
+        DesktopLocale.install(language)
+        UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
+    }
+    WindowsLanguage.syncApplicationName()
     if (args.firstOrNull() == "--verify-install") {
         verifyInstallation(File(args[1]))
         return
     }
     val home = File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "VoiceRead")
     SwingUtilities.invokeLater {
-        UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
         Reader(Library(home)).apply {
             isVisible = true
             args.firstOrNull()?.let { open(File(it)) }

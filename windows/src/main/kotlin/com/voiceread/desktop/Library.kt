@@ -1,8 +1,11 @@
 package com.voiceread.desktop
 
+import com.voiceread.desktop.Ui.*
 import com.voiceread.book.EncodingDetector
 import com.voiceread.book.EpubChapterLoader
 import com.voiceread.book.SentenceSplitter
+import com.voiceread.cast.BookScriptStore
+import com.voiceread.cast.DirectorModel
 import com.voiceread.cast.FastCastScanner
 import com.voiceread.cast.ScriptLine
 import java.io.File
@@ -14,25 +17,44 @@ import java.util.Properties
 internal fun digest(bytes: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-internal class Book(val title: String, val chapters: List<String>, val paragraphs: (Int) -> List<String>) {
+internal class Book(
+    val title: String, val chapters: List<String>, private val scripts: BookScriptStore?,
+    val paragraphs: (Int) -> List<String>
+) {
     fun script(chapter: Int): List<ScriptLine> =
-        FastCastScanner.parseChapterScript(paragraphs(chapter), emptyList(), 2)
+        scripts?.read(chapter) ?: FastCastScanner.parseChapterScript(paragraphs(chapter), emptyList(), 2)
+
+    fun analyze(model: DirectorModel?, file: File?, checkStop: () -> Unit, progress: (Int) -> Unit) {
+        val cast = FastCastScanner.scanChapters(chapters.size) {
+            checkStop()
+            paragraphs(it).joinToString("\n")
+        }.characters
+        if (model != null && cast.none { it.rankOrder in 1..FastCastScanner.MAX_TOP_NAMED }) {
+            throw ReaderError(NO_CAST)
+        }
+        checkNotNull(scripts).prepare(cast, chapters.size, paragraphs, model, file, checkStop, progress)
+    }
 
     companion object {
-        fun open(file: File): Book {
-            require(file.isFile) { "找不到这本书，请重新选择文件。" }
+        fun open(file: File, home: File? = null): Book {
+            val scripts = home?.let {
+                val key = digest("${file.canonicalPath}|${file.length()}|${file.lastModified()}".toByteArray())
+                BookScriptStore(File(it, "director-scripts/$key"))
+            }
+            if (!file.isFile) throw ReaderError(BOOK_MISSING)
             if (file.extension.equals("epub", true)) {
                 val index = EpubChapterLoader.index(file)
-                require(index.chapters.isNotEmpty()) { "EPUB 没有可读取的章节。" }
-                return Book(index.title, index.chapters.map { it.title }) {
+                if (index.chapters.isEmpty()) throw ReaderError(EMPTY_EPUB)
+                return Book(index.title, index.chapters.map { it.sourceTitle ?: CHAPTER(it.index + 1) }, scripts) {
                     EpubChapterLoader.readChapterParagraphs(file, index.chapters[it].zipEntryPath)
                 }
             }
-            require(file.extension.equals("txt", true)) { "请选择 TXT 或 EPUB 文件。" }
+            if (!file.extension.equals("txt", true)) throw ReaderError(INVALID_BOOK)
             val titles = mutableListOf<String>()
             val sections = mutableListOf<List<String>>()
             var lines = mutableListOf<String>()
-            var title = "正文"
+            var heading = BODY_TEXT()
+            var title = heading
             var length = 0
             fun finish() {
                 if (lines.isNotEmpty()) {
@@ -48,11 +70,12 @@ internal class Book(val title: String, val chapters: List<String>, val paragraph
                     if (line.isEmpty()) continue
                     if (SentenceSplitter.isChapterHeading(line) || extraHeading.matches(line)) {
                         finish()
-                        title = line
+                        heading = line
+                        title = heading
                     } else {
                         if (length >= 24000) {
                             finish()
-                            title = title.substringBefore(" · ") + " · 续 " + (sections.size + 1)
+                            title = CONTINUATION(heading, sections.size + 1)
                         }
                         lines.add(line)
                         length += line.length
@@ -60,8 +83,8 @@ internal class Book(val title: String, val chapters: List<String>, val paragraph
                 }
             }
             finish()
-            require(sections.isNotEmpty()) { "TXT 没有可读取的正文。" }
-            return Book(file.nameWithoutExtension, titles) { sections[it] }
+            if (sections.isEmpty()) throw ReaderError(EMPTY_TXT)
+            return Book(file.nameWithoutExtension, titles, scripts) { sections[it] }
         }
 
         private val extraHeading = Regex("""(?:Chapter\s+\d+.{0,42}|序章|楔子|尾声|番外)""", RegexOption.IGNORE_CASE)
