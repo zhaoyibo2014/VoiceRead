@@ -9,6 +9,8 @@ on:
       - 'core-book-engine/**'
       - 'core-cast-analyzer/**'
       - 'core-tts-native/src/main/kotlin/**'
+      - 'core-tts-native/mili/**'
+      - 'core-tts-native/src/main/assets/licenses/mili/**'
       - '.github/workflows/build-windows.yml'
 
 permissions:
@@ -26,7 +28,12 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - name: Build the installer
-        run: ./windows/package.ps1
+        run: |
+          ./windows/package.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Windows package build failed' }
+          [xml]$suite = Get-Content -Raw windows/build/test-results/test/TEST-com.voiceread.desktop.MiliTest.xml
+          if ($suite.testsuite.skipped -ne '0') { throw 'Mili tests must run on Windows' }
+          Write-Host $suite.testsuite.'system-out'.InnerText
       - name: Install the EXE and exercise the installed application
         shell: pwsh
         run: |

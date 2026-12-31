@@ -56,6 +56,8 @@ internal class Reader(private val library: Library) : JFrame(APP_NAME()) {
         wrapStyleWord = true
     }
     private val voiceLabel = JLabel()
+    private val options = mutableMapOf<VoiceMode, JRadioButtonMenuItem>()
+    private var playing = false
     private val play = JButton(PLAY())
     private val cache = JButton(CACHE_CHAPTER())
     private val pause = JButton(PAUSE())
@@ -122,7 +124,7 @@ internal class Reader(private val library: Library) : JFrame(APP_NAME()) {
             add(bottom, BorderLayout.SOUTH)
         }
         val sidebarWidth = maxOf(205, openButton.preferredSize.width + 24)
-        val voiceWidth = maxOf(JLabel(SYSTEM_VOICE()).preferredSize.width, JLabel(LOCAL_VOICES()).preferredSize.width)
+        val voiceWidth = VoiceMode.entries.maxOf { JLabel(modeLabel(it)).preferredSize.width }
         val controlsWidth = controls.preferredSize.width + voiceWidth + 44
         minimumSize = Dimension(maxOf(740, sidebarWidth + controlsWidth + 36), 480)
         size = Dimension(maxOf(1000, minimumSize.width), 680)
@@ -138,12 +140,17 @@ internal class Reader(private val library: Library) : JFrame(APP_NAME()) {
                 })
             })
             add(JMenu(TAB_VOICES()).apply {
+                val group = ButtonGroup()
+                for (mode in VoiceMode.entries) {
+                    if (mode == VoiceMode.WINDOWS) addSeparator()
+                    val item = JRadioButtonMenuItem(modeLabel(mode))
+                    item.addActionListener { switchVoice(mode) }
+                    group.add(item)
+                    options[mode] = item
+                    add(item)
+                }
+                addSeparator()
                 add(JMenuItem(IMPORT_PACK()).apply { addActionListener { choosePack() } })
-                add(JMenuItem(USE_WINDOWS()).apply { addActionListener {
-                    stop()
-                    library.put("model" to "")
-                    updateVoice()
-                } })
             })
             add(JMenu(PACK_DIRECTOR()).apply {
                 add(JMenuItem(DIRECTOR_START_RULES()).apply { addActionListener { analyze(null) } })
@@ -267,15 +274,36 @@ internal class Reader(private val library: Library) : JFrame(APP_NAME()) {
         task(CHECKING_PACK()) { ticket ->
             val model = voices.importPack(zip)
             ui(ticket) {
-                library.put("model" to model.absolutePath)
+                library.put("model" to model.absolutePath, "voiceMode" to VoiceMode.DUAL.name)
                 updateVoice()
                 status.text = MODEL_READY()
             }
         }
     }
 
+    private fun modeLabel(mode: VoiceMode): String = when (mode) {
+        VoiceMode.CAST -> MILI_DEFAULT()
+        VoiceMode.DUAL, VoiceMode.WINDOWS -> mode.label()
+        else -> ENGINE_MILI() + " · " + mode.label()
+    }
+
+    private fun switchVoice(mode: VoiceMode) {
+        if (mode == library.voiceMode()) return
+        val resume = playing
+        stop()
+        library.put("voiceMode" to mode.name)
+        worker.execute { voices.close() }
+        updateVoice()
+        status.text = if (mode == VoiceMode.CAST) MILI_HINT() else modeLabel(mode)
+        if (resume) listen(false)
+    }
+
     private fun updateVoice() {
-        voiceLabel.text = if (library.get("model").isBlank()) SYSTEM_VOICE() else LOCAL_VOICES()
+        val mode = library.voiceMode()
+        options.getValue(mode).isSelected = true
+        options.getValue(VoiceMode.DUAL).isEnabled = library.get("model").isNotBlank()
+        voiceLabel.text = modeLabel(mode)
+        voiceLabel.toolTipText = if (mode == VoiceMode.CAST) MILI_HINT() else null
     }
 
     internal fun open(input: File) {
@@ -341,8 +369,9 @@ internal class Reader(private val library: Library) : JFrame(APP_NAME()) {
         val firstChapter = chapter
         val firstLine = if (cacheOnly) 0 else lines.selectedIndex.coerceAtLeast(0)
         val firstScript = script
+        val mode = library.voiceMode()
         val model = library.get("model")
-        task(if (cacheOnly) CACHE_START() else SPEECH_START()) { ticket ->
+        task(if (cacheOnly) CACHE_START() else SPEECH_START(), reading = !cacheOnly) { ticket ->
             val lastChapter = if (cacheOnly) firstChapter else current.chapters.lastIndex
             for (c in firstChapter..lastChapter) {
                 if (ticket != revision.get()) return@task
@@ -352,14 +381,15 @@ internal class Reader(private val library: Library) : JFrame(APP_NAME()) {
                 for (i in start until chapterLines.size) {
                     if (ticket != revision.get()) return@task
                     val line = chapterLines[i]
+                    val voice = current.voice(line, mode)
                     ui(ticket) {
                         if (!cacheOnly) selectLine(i)
                         status.text = if (cacheOnly) CACHE_PROGRESS(i + 1, chapterLines.size)
-                            else READ_PROGRESS(i + 1, chapterLines.size)
+                            else READ_PROGRESS(i + 1, chapterLines.size) + if (voice.usesMili(line.text)) " · " + voice.label() else ""
                     }
                     val rank = line.characterId.substringAfter("char_", "").substringBefore('_').toIntOrNull()
                     val slot = if (!line.isDialogue) 0 else rank ?: 1
-                    val wav = voices.wav(line.text, if (model.isBlank()) slot else slot % 2, model)
+                    val wav = voices.wav(line.text, if (voice == VoiceMode.DUAL) slot % 2 else slot, model, voice)
                     if (!cacheOnly && ticket == revision.get()) {
                         AudioSystem.getAudioInputStream(wav).use { audio ->
                             AudioSystem.getClip().use { clip ->
@@ -379,6 +409,7 @@ internal class Reader(private val library: Library) : JFrame(APP_NAME()) {
     private fun stop() {
         revision.incrementAndGet()
         busy = false
+        playing = false
         analyzing = false
         updateButtons()
     }
@@ -389,10 +420,11 @@ internal class Reader(private val library: Library) : JFrame(APP_NAME()) {
         pause.isEnabled = busy
     }
 
-    private fun task(message: String, analysis: Boolean = false, action: (Long) -> Unit) {
+    private fun task(message: String, analysis: Boolean = false, reading: Boolean = false, action: (Long) -> Unit) {
         val ticket = revision.incrementAndGet()
         busy = true
         analyzing = analysis
+        playing = reading
         status.text = message
         updateButtons()
         worker.execute {
@@ -407,7 +439,7 @@ internal class Reader(private val library: Library) : JFrame(APP_NAME()) {
                 }
                 ui(ticket) { status.text = description }
             } finally {
-                ui(ticket) { busy = false; analyzing = false; updateButtons() }
+                ui(ticket) { busy = false; playing = false; analyzing = false; updateButtons() }
             }
         }
     }

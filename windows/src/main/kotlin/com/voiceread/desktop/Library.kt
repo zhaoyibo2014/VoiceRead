@@ -8,6 +8,7 @@ import com.voiceread.cast.BookScriptStore
 import com.voiceread.cast.DirectorModel
 import com.voiceread.cast.FastCastScanner
 import com.voiceread.cast.ScriptLine
+import com.voiceread.cast.VoiceGender
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -21,8 +22,26 @@ internal class Book(
     val title: String, val chapters: List<String>, private val scripts: BookScriptStore?,
     val paragraphs: (Int) -> List<String>
 ) {
-    fun script(chapter: Int): List<ScriptLine> =
-        scripts?.read(chapter) ?: FastCastScanner.parseChapterScript(paragraphs(chapter), emptyList(), 2)
+    // Saved scripts contain stable character IDs but not gender. Reconstruct their original
+    // roster only once. For an unprepared book, scan just the chapter being opened.
+    private var preparedGenders: Map<String, VoiceGender>? = null
+    private var genders = emptyMap<String, VoiceGender>()
+
+    fun script(chapter: Int): List<ScriptLine> {
+        scripts?.read(chapter)?.let { lines ->
+            genders = preparedGenders ?: FastCastScanner.scanChapters(chapters.size) {
+                paragraphs(it).joinToString("\n")
+            }.characters.associate { it.id to it.gender }.also { preparedGenders = it }
+            return lines
+        }
+        val text = paragraphs(chapter)
+        val cast = FastCastScanner.scanChapters(1) { text.joinToString("\n") }.characters
+        genders = cast.associate { it.id to it.gender }
+        return FastCastScanner.parseChapterScript(text, cast, FastCastScanner.MAX_TOP_NAMED)
+    }
+
+    fun voice(line: ScriptLine, mode: VoiceMode): VoiceMode =
+        mode.voice(line, genders[line.characterId])
 
     fun analyze(model: DirectorModel?, file: File?, checkStop: () -> Unit, progress: (Int) -> Unit) {
         val cast = FastCastScanner.scanChapters(chapters.size) {
@@ -32,6 +51,7 @@ internal class Book(
         if (model != null && cast.none { it.rankOrder in 1..FastCastScanner.MAX_TOP_NAMED }) {
             throw ReaderError(NO_CAST)
         }
+        preparedGenders = cast.associate { it.id to it.gender }
         checkNotNull(scripts).prepare(cast, chapters.size, paragraphs, model, file, checkStop, progress)
     }
 
@@ -98,6 +118,17 @@ internal class Library(val home: File) {
         if (stateFile.isFile) stateFile.inputStream().use { load(it) }
     }
     fun get(key: String, fallback: String = ""): String = state.getProperty(key, fallback)
+    fun voiceMode(): VoiceMode {
+        val selected = VoiceMode.entries.find { it.name == get("voiceMode") }
+        if (selected != null) return selected
+        // 1.0.2 saved a pack path, or an empty path for an explicit switch to Windows.
+        return when {
+            get("model").isNotBlank() -> VoiceMode.DUAL
+            state.containsKey("model") -> VoiceMode.WINDOWS
+            else -> VoiceMode.CAST
+        }
+    }
+
     fun books(): List<File> = state.stringPropertyNames().filter { it.startsWith("book.") }
         .map { File(get(it)) }.sortedBy { it.name.lowercase() }
 

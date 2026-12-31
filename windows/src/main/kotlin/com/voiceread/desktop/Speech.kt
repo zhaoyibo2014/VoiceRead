@@ -59,7 +59,8 @@ internal class SystemVoice : AutoCloseable {
     private fun decode(s: String) = String(Base64.getDecoder().decode(s), Charsets.UTF_8)
 }
 
-internal class Voices(private val home: File) : AutoCloseable {
+internal class Voices(private val home: File, private val miliFolder: File = Mili.installedFolder()) : AutoCloseable {
+    private var mili: Mili? = null
     private var engine: CustomVitsWithBertEngine? = null
     private var loaded = ""
     private var system: SystemVoice? = null
@@ -124,10 +125,14 @@ internal class Voices(private val home: File) : AutoCloseable {
         return destination
     }
 
-    fun wav(text: String, sid: Int, modelPath: String): File {
-        val useModel = modelPath.isNotEmpty() && text.any { it in '\u4e00'..'\u9fff' }
+    fun wav(text: String, sid: Int, modelPath: String, mode: VoiceMode =
+        if (modelPath.isBlank()) VoiceMode.WINDOWS else VoiceMode.DUAL): File {
+        require(mode != VoiceMode.CAST)
+        val useMili = mode.usesMili(text)
+        val useModel = mode == VoiceMode.DUAL && modelPath.isNotEmpty() && text.any { it in '\u4e00'..'\u9fff' }
         var voiceIndex = 0
-        val voice = if (useModel) File(modelPath).name + "-" + sid else {
+        val voice = if (useMili) Mili.VERSION + "-" + mode.name
+        else if (useModel) File(modelPath).name + "-" + sid else {
             val active = system ?: SystemVoice().also { system = it }
             voiceIndex = active.select(text, sid)
             "windows-" + active.name(voiceIndex)
@@ -139,7 +144,10 @@ internal class Voices(private val home: File) : AutoCloseable {
         }
         val tmp = Files.createTempFile(cache.toPath(), "voice-", ".tmp").toFile()
         try {
-            if (useModel) renderModel(model(modelPath), text, sid, tmp)
+            if (useMili) {
+                val active = mili ?: Mili.load(miliFolder).also { mili = it }
+                active.render(text, mode, tmp)
+            } else if (useModel) renderModel(model(modelPath), text, sid, tmp)
             else system!!.render(text, voiceIndex, tmp)
             if (tmp.length() <= 44) throw ReaderError(NO_AUDIO)
             Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
@@ -178,6 +186,8 @@ internal class Voices(private val home: File) : AutoCloseable {
     override fun close() {
         engine?.release()
         engine = null
+        mili?.close()
+        mili = null
         system?.close()
         system = null
     }

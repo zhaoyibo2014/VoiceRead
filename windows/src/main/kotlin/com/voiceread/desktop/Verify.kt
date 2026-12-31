@@ -56,6 +56,7 @@ internal fun verifyInstallation(report: File) {
         check(Library(temp).get("position." + key) == "0,1")
         ai.onnxruntime.OrtEnvironment.getEnvironment()
         Voices(temp).use { voices ->
+            verifyMiliAudio(voices)
             for ((index, text) in listOf("The morning began.", "Good morning!").withIndex()) {
                 val wav = voices.wav(text, index, "")
                 AudioSystem.getAudioInputStream(wav).use { check(it.frameLength > 1000) }
@@ -73,9 +74,26 @@ internal fun verifyInstallation(report: File) {
             }
             check(restored) { "Book did not reopen at the saved sentence" }
         } finally { SwingUtilities.invokeAndWait { reader.dispose() } }
-        report.writeText("PASS: Windows launcher, six UI languages, director DLL, TXT import, resume, ONNX Runtime, SAPI audio, WAV cache")
+        report.writeText("PASS: Windows launcher, six UI languages, director DLL, TXT import, resume, ONNX Runtime, three distinct 24 kHz Mili voices, SAPI audio, WAV cache")
     } catch (failure: Throwable) {
         report.writeText(failure.stackTraceToString())
         throw failure
     } finally { temp.deleteRecursively() }
+}
+
+// Synthesize identical text with all three voices. A wrong route or a shared cache key
+// would produce equal PCM even if all the files existed.
+internal fun verifyMiliAudio(voices: Voices) {
+    val text = "重庆银行的行长说，明天得重新核对这笔还款。"
+    val hashes = listOf(VoiceMode.LINXI, VoiceMode.SUQING, VoiceMode.LUCHUAN).map { mode ->
+        val wav = voices.wav(text, 0, "", mode)
+        AudioSystem.getAudioInputStream(wav).use {
+            check(it.format.sampleRate == 24000f && it.format.channels == 1 && it.format.sampleSizeInBits == 16)
+            val pcm = it.readAllBytes()
+            check(pcm.count { byte -> byte.toInt() != 0 } > 2000)
+            check(voices.wav(text, 0, "", mode) == wav)
+            digest(pcm)
+        }
+    }
+    check(hashes.distinct().size == 3)
 }
