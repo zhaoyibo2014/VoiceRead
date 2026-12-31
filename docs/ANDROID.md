@@ -2,7 +2,7 @@
 
 [简体中文](#简体中文) · [繁體中文](#繁體中文) · [English](#english) · [日本語](#日本語) · [한국어](#한국어) · [Español](#español)
 
-[Android 10+ · ARM64 · APK](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.2/VoiceRead-v1.0.0-alpha9-arm64.apk)
+[Android 10+ · ARM64 · APK](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.3/VoiceRead-v1.0.0-alpha9-arm64.apk)
 
 ## 简体中文
 

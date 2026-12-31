@@ -17,15 +17,17 @@
   </p>
 </div>
 
-**Android 10+ · ARM64** · [Download VoiceRead 1.0.0-alpha9 (APK)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.2/VoiceRead-v1.0.0-alpha9-arm64.apk) · [Quick start in six languages](docs/ANDROID.md#english)
+**Android 10+ · ARM64** · [Download VoiceRead 1.0.0-alpha9 (APK)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.3/VoiceRead-v1.0.0-alpha9-arm64.apk) · [Quick start in six languages](docs/ANDROID.md#english)
 
-**Windows x64** · [Download VoiceRead 1.0.2 (EXE)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.2/VoiceRead-1.0.2-Windows-x64-Setup.exe) · [Usage and build instructions](windows/README.md)
+**Windows x64** · [Download VoiceRead 1.0.3 (EXE)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.3/VoiceRead-1.0.3-Windows-x64-Setup.exe) · [Usage and build instructions](windows/README.md)
 
-The Windows 1.0.2 installer is unchanged. It supports the same six interface languages as Android. The app follows the Windows display language at startup and shows 声阅 in Simplified Chinese, 聲閱 in Traditional Chinese and VoiceRead otherwise.
+VoiceRead 1.0.3 for Windows includes three Q8 Mandarin voices from Mili-TTS v0.2.0. Press **Ctrl+O** to open a Chinese TXT or EPUB and choose **Read aloud**. On a fresh install, Linxi narrates, Suqing reads female roles and Luchuan reads male roles. Upgrades keep saved choices. In **Voices**, choose **Mili-TTS · Per character**, a single voice, **Windows voices** or an imported **Local two-voice pack**.
+
+The desktop app follows the Windows display language and supports Simplified Chinese, Traditional Chinese, English, Japanese, Korean and Spanish. See the [Windows quick start in six languages](windows/README.md#english).
 
 ---
 
-## Listen to a Chinese book right away
+## Android · Listen to a Chinese book right away
 
 1. Choose **Library → Import book** and open a local EPUB or TXT file. Press play. Android 1.0.0-alpha9 includes Mili-TTS v0.2.0 and works offline from the first launch, without a recording or model download.
 2. **Linxi narrates, Suqing reads female roles and Luchuan reads male roles.** Edit individual assignments in **Cast**. In the reader, open the settings at the bottom right and choose **Per character** or a fixed voice. Switching voices restarts the current line.

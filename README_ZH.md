@@ -17,15 +17,17 @@
   </p>
 </div>
 
-**Android 10+ · ARM64** · [下载 VoiceRead 1.0.0-alpha9 (APK)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.2/VoiceRead-v1.0.0-alpha9-arm64.apk) · [六语快速指南](docs/ANDROID.md#简体中文)
+**Android 10+ · ARM64** · [下载 VoiceRead 1.0.0-alpha9 (APK)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.3/VoiceRead-v1.0.0-alpha9-arm64.apk) · [六语快速指南](docs/ANDROID.md#简体中文)
 
-**Windows x64 桌面版** · [下载 VoiceRead 1.0.2 (EXE)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.2/VoiceRead-1.0.2-Windows-x64-Setup.exe) · [使用与编译说明](windows/README.md)
+**Windows x64 桌面版** · [下载 VoiceRead 1.0.3 (EXE)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.3/VoiceRead-1.0.3-Windows-x64-Setup.exe) · [使用与编译说明](windows/README.md)
 
-Windows 1.0.2 沿用原安装包，支持与安卓端相同的六种界面语言。启动时跟随 Windows 显示语言，简体中文显示「声阅」，繁体中文显示「聲閱」，其他语言显示 VoiceRead。
+Windows 1.0.3 内置 Mili-TTS v0.2.0 三种 Q8 普通话音色。按 **Ctrl+O** 打开中文 TXT 或 EPUB，点「朗读」。新安装默认由林溪读旁白、苏晴读女角、陆川读男角。升级会保留已保存的选择。可在「声线」里选择「Mili-TTS · 按角色分声」、固定音色、Windows 系统语音或已导入的本地双声线。
+
+桌面版界面跟随 Windows 显示语言，支持简体中文、繁体中文、英语、日语、韩语和西班牙语。请参阅 [Windows 六语快速指南](windows/README.md#简体中文)。
 
 ---
 
-## 导入中文书，马上听
+## Android 版 · 导入中文书，马上听
 
 1. 在「书架 → 导入书籍」选一本 EPUB 或 TXT，打开书后点播放。Android 1.0.0-alpha9 内置 Mili-TTS v0.2.0，首次使用无需联网、录音或下载模型。
 2. 默认由**林溪读旁白、苏晴读女角、陆川读男角**。在「角色配音台」可单独调整。阅读器右下角的设置支持「按角色分声」或固定一种音色。播放时换声会从当前句开头重读。
