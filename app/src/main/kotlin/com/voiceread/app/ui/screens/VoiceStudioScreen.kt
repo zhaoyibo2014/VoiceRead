@@ -58,7 +58,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voiceread.app.R
+import com.voiceread.tts.MiliVoice
 import com.voiceread.app.data.VoiceProfileEntity
 import com.voiceread.app.service.RecorderUiState
 import com.voiceread.app.ui.components.FluidWaveformBars
@@ -310,7 +310,7 @@ fun VoiceStudioScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = stringResource(R.string.builtin_tagline),
+                        text = stringResource(R.string.ready_offline),
                         modifier = Modifier.weight(1f, fill = false),
                         color = colors.accent,
                         fontSize = 12.sp,
@@ -569,7 +569,7 @@ private fun CaptureModeCard(
                 Spacer(Modifier.height(10.dp))
                 val statusLine = when {
                     recorderState.isRecording -> {
-                        val secStr = String.format(LocalConfiguration.current.locales[0], "%.1fs / %.0fs", recorderState.elapsedSec, recorderState.maxSec)
+                        val secStr = stringResource(R.string.recorder_time, recorderState.elapsedSec, recorderState.maxSec)
                         val sig = if (recorderState.isSignalDetected) stringResource(R.string.signal_detected) else stringResource(R.string.waiting_signal)
                         "$secStr  ·  $sig"
                     }
@@ -857,7 +857,8 @@ private fun DraftSaveCard(
 @Composable
 private fun BuiltInVoiceItemCard(voice: VoiceProfileEntity) {
     val colors = LocalVoiceReadColors.current
-    val sidLabel = if (voice.id.endsWith("sid1")) "SID 1" else "SID 0"
+    val mili = MiliVoice.fromId(voice.id)
+    val sidLabel = if (mili != null) "Mili" else if (voice.id.endsWith("sid1")) "SID 1" else "SID 0"
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = colors.accentSoft.copy(alpha = 0.45f),
@@ -910,7 +911,12 @@ private fun BuiltInVoiceItemCard(voice: VoiceProfileEntity) {
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = stringResource(R.string.builtin_audio_details),
+                    text = if (mili == null) stringResource(R.string.builtin_audio_details) else
+                        stringResource(R.string.mili_details, stringResource(when (mili) {
+                            MiliVoice.LINXI -> R.string.narrator
+                            MiliVoice.SUQING -> R.string.female
+                            MiliVoice.LUCHUAN -> R.string.male
+                        })),
                     color = colors.textSecondary,
                     fontSize = 11.5.sp
                 )

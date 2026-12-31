@@ -15,6 +15,12 @@ import androidx.core.content.ContextCompat
 import com.voiceread.app.R
 import com.voiceread.app.data.BookCharacterEntity
 import com.voiceread.app.data.VoiceProfileEntity
+import com.voiceread.app.data.labelRes
+import com.voiceread.app.data.miliVoice
+import com.voiceread.app.data.miliVoices
+import com.voiceread.tts.MiliVoice
+import com.voiceread.book.SplitChunk
+import kotlinx.coroutines.delay
 import com.voiceread.book.SentenceSplitter
 import com.voiceread.cast.FastCastScanner
 import com.voiceread.cast.ScriptLine
@@ -60,6 +66,7 @@ data class PlaybackUiState(
     val dspPresetId: String = DspPreset.WARM_GUARD.id,
     /** -1 = 按剧本角色分配, 0 = 全书锁定清润女声(sid=0), 1 = 全书锁定温婉女声(sid=1) */
     val customVoiceMode: Int = -1,
+    val miliVoiceMode: Int = -1,
     val activeSampleRate: Int = 24000,
     val statusHint: PlaybackHint? = null,
     val ttsProcessAlive: Boolean = false,
@@ -69,14 +76,19 @@ data class PlaybackUiState(
     val precacheDone: Int = 0,
     val precacheTotal: Int = 0
 ) {
+    fun voiceMode(engine: String) =
+        if (engine == ModelDownloadManager.PACK_TTS_MILI) miliVoiceMode else customVoiceMode
+
     fun voiceLabel(context: Context): String = when (currentVoiceId) {
         TtsPlaybackController.BUILTIN_CUSTOM_VOICE_SID0_ID -> context.getString(R.string.builtin_clear)
         TtsPlaybackController.BUILTIN_CUSTOM_VOICE_SID1_ID -> context.getString(R.string.builtin_gentle)
-        else -> currentVoiceName
+        else -> MiliVoice.fromId(currentVoiceId)?.let { context.getString(it.labelRes) } ?: currentVoiceName
     }
 
     fun characterLabel(context: Context): String = when (currentCharacterId) {
         FastCastScanner.ID_NARRATOR -> context.getString(R.string.narrator)
+        FastCastScanner.ID_OTHER_MALE -> context.getString(R.string.other_male)
+        FastCastScanner.ID_OTHER_FEMALE -> context.getString(R.string.other_female)
         else -> currentCharacterName
     }
 
@@ -130,6 +142,7 @@ class TtsPlaybackController(
         private const val PREFS_NAME = "voiceread_playback_prefs"
         private const val KEY_SPEED = "playback_speed"
         private const val KEY_DSP_PRESET = "dsp_preset_id"
+        private const val KEY_MILI_VOICE_MODE = "mili_voice_mode"
         private const val KEY_CUSTOM_VOICE_MODE = "custom_voice_mode"
         private const val DEFAULT_SAMPLE_RATE = 24000
         private const val CUSTOM_VITS_ENGINE_TYPE = "melo_vits"
@@ -158,7 +171,7 @@ class TtsPlaybackController(
 
         fun speakerIdForVoiceId(voiceId: String?): Int = when (voiceId) {
             BUILTIN_CUSTOM_VOICE_SID1_ID -> 1
-            else -> 0
+            else -> MiliVoice.fromId(voiceId)?.sid ?: 0
         }
 
         val SUPPORTED_SPEEDS = listOf(0.8f, 1.0f, 1.25f, 1.5f)
@@ -175,6 +188,7 @@ class TtsPlaybackController(
         PlaybackUiState(
             playbackSpeed = initialSpeed,
             dspPresetId = initialDsp.id,
+            miliVoiceMode = prefs.getInt(KEY_MILI_VOICE_MODE, -1).coerceIn(-1, MiliVoice.entries.lastIndex),
             customVoiceMode = initialCustomVoiceMode
         )
     )
@@ -201,7 +215,6 @@ class TtsPlaybackController(
     private var audioTrack: AudioTrack? = null
     private var audioTrackSampleRate: Int = 0
 
-    private val builtinCustomVoice get() = builtInVoice(context, 0)
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -237,6 +250,7 @@ class TtsPlaybackController(
         var loadErrorDetail = ""
         val loaded = try {
             when (engineId) {
+                ModelDownloadManager.PACK_TTS_MILI -> d.ensureMiliLoaded()
                 ModelDownloadManager.PACK_TTS_CUSTOM_VITS ->
                     d.ensureCustomVitsLoaded(
                         modelManager.customVitsModelDir().absolutePath,
@@ -263,6 +277,9 @@ class TtsPlaybackController(
             return Triple(true, null, sr)
         }
 
+        if (engineId == ModelDownloadManager.PACK_TTS_MILI) {
+            return Triple(false, PlaybackHint(R.string.mili_load_failed), DEFAULT_SAMPLE_RATE)
+        }
         val nativeErr = if (loadErrorDetail.isBlank()) {
             runCatching { d.lastError }.getOrDefault("")
         } else ""
@@ -270,7 +287,7 @@ class TtsPlaybackController(
         val hint = when {
             engineId == ModelDownloadManager.PACK_TTS_CUSTOM_VITS && !modelManager.isCustomVitsReady() ->
                 PlaybackHint(R.string.custom_engine_missing)
-            engineId != ModelDownloadManager.PACK_TTS_CUSTOM_VITS &&
+            engineId == ModelDownloadManager.PACK_TTS_17B_HQ &&
                 (!modelManager.activeTalkerGgufFile().isFile || !modelManager.activeCodecGgufFile().isFile) ->
                 PlaybackHint(R.string.engine_missing)
             reason.isNotBlank() -> PlaybackHint(R.string.engine_load_failed, reason)
@@ -284,6 +301,7 @@ class TtsPlaybackController(
      */
     fun prewarmEngine() {
         if (!modelManager.isTtsCoreReady()) return
+        if (modelManager.resolveEffectiveTtsEngineId() == ModelDownloadManager.PACK_TTS_MILI) return
         if (prewarmJob?.isActive == true || _state.value.isPlaying || _state.value.isPrecaching) return
         prewarmJob = scope.launch {
             val d = ensureDaemonBound() ?: return@launch
@@ -315,18 +333,16 @@ class TtsPlaybackController(
         }
     }
 
-    /**
-     * 切换离线精调原声模式（-1=按角色剧本分声，0=全书用清润女声 sid=0，1=全书用温婉女声 sid=1），
-     * 播放中切换立即热重启当前句生效。
-     */
+    /** Keep the two engines' whole-book overrides independent. */
     fun setCustomVoiceMode(mode: Int) {
-        val clamped = mode.coerceIn(-1, 1)
-        val changed = _state.value.customVoiceMode != clamped
-        prefs.edit().putInt(KEY_CUSTOM_VOICE_MODE, clamped).apply()
-        _state.value = _state.value.copy(customVoiceMode = clamped)
-        if (changed && _state.value.isPlaying) {
-            hotRestartCurrentLine()
-        }
+        val engine = modelManager.resolveEffectiveTtsEngineId()
+        val mili = engine == ModelDownloadManager.PACK_TTS_MILI
+        val selected = mode.coerceIn(-1, if (mili) MiliVoice.entries.lastIndex else 1)
+        val old = _state.value
+        if (old.voiceMode(engine) == selected) return
+        prefs.edit().putInt(if (mili) KEY_MILI_VOICE_MODE else KEY_CUSTOM_VOICE_MODE, selected).apply()
+        _state.value = if (mili) old.copy(miliVoiceMode = selected) else old.copy(customVoiceMode = selected)
+        if (old.isPlaying) hotRestartCurrentLine()
     }
 
     fun resumeLastPlayback(): Boolean {
@@ -375,26 +391,25 @@ class TtsPlaybackController(
 
     private fun currentDspPreset(): DspPreset = DspPreset.fromId(_state.value.dspPresetId)
 
-    private fun resolveVoiceForLine(
-        isCustomVits: Boolean,
-        charEntity: BookCharacterEntity?,
-        voiceMap: Map<String, VoiceProfileEntity>,
-        fallbackVoice: VoiceProfileEntity?
-    ): VoiceProfileEntity? {
-        if (isCustomVits) {
-            return when (_state.value.customVoiceMode) {
-                0 -> builtinCustomVoice
-                1 -> builtInVoice(context, 1)
-                else -> when (charEntity?.assignedVoiceId) {
-                    BUILTIN_CUSTOM_VOICE_SID1_ID -> builtInVoice(context, 1)
-                    BUILTIN_CUSTOM_VOICE_SID0_ID, BUILTIN_CUSTOM_VOICE_ID -> builtinCustomVoice
-                    else -> builtinCustomVoice
-                }
-            }
+    // One immutable voice selection per request. Playback, precache and the cache
+    // counter must agree even while the user switches voices.
+    private inner class LineVoices(engine: String, profiles: List<VoiceProfileEntity>) {
+        private val mili = engine == ModelDownloadManager.PACK_TTS_MILI
+        val fixed = mili || engine == ModelDownloadManager.PACK_TTS_CUSTOM_VITS
+        private val voices = when {
+            mili -> miliVoices(context)
+            fixed -> builtInBertVoices(context)
+            else -> profiles.filter { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
         }
-        val assigned = charEntity?.assignedVoiceId?.let { voiceMap[it] }
-            ?.takeIf { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
-        return assigned ?: fallbackVoice
+        private val byId = voices.associateBy { it.id }
+        private val forced = if (fixed) voices.getOrNull(_state.value.voiceMode(engine)) else null
+        val fallback = voices.firstOrNull()
+
+        fun resolve(character: BookCharacterEntity?): VoiceProfileEntity? {
+            forced?.let { return it }
+            val id = if (mili) character?.miliVoice(keepManual = true)?.id else character?.assignedVoiceId
+            return byId[id] ?: fallback
+        }
     }
 
     private fun buildLineKey(
@@ -407,7 +422,8 @@ class TtsPlaybackController(
         line: ScriptLine,
         langOverride: String
     ): LineAudioKey {
-        val lang = langOverride.takeIf { it != "auto" } ?: line.detectedLang
+        // A Qwen language override must not fragment the Mandarin voice cache.
+        val lang = if (tierTag == "mili") "chinese" else langOverride.takeIf { it != "auto" } ?: line.detectedLang
         return LineAudioKey(
             bookId = bookId,
             chapterIndex = chapterIndex,
@@ -431,23 +447,17 @@ class TtsPlaybackController(
         voices: List<VoiceProfileEntity>
     ): List<LineAudioKey> {
         val engineId = modelManager.resolveEffectiveTtsEngineId()
-        val isCustomVits = engineId == ModelDownloadManager.PACK_TTS_CUSTOM_VITS
-        val voiceMap = voices.associateBy { it.id }
+        val selection = LineVoices(engineId, voices)
         val charMap = characters.associateBy { it.characterId }
-        val fallbackVoice = if (isCustomVits) {
-            builtinCustomVoice
-        } else {
-            voices.firstOrNull { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
-                ?: return emptyList()
-        }
+        val fallbackVoice = selection.fallback ?: return emptyList()
         val tierTag = modelManager.activeTtsTierTag()
         val modelVersion = modelManager.activeModelVersionTag()
         val speedBucket = ChapterAudioCacheManager.formatSpeedBucket(
-            if (isCustomVits) _state.value.playbackSpeed else 1.0f
+            if (selection.fixed) _state.value.playbackSpeed else 1.0f
         )
         val langOverride = _state.value.languageOverride
         return scriptLines.map { line ->
-            val assigned = resolveVoiceForLine(isCustomVits, charMap[line.characterId], voiceMap, fallbackVoice)
+            val assigned = selection.resolve(charMap[line.characterId])
                 ?: fallbackVoice
             buildLineKey(bookId, chapterIndex, tierTag, modelVersion, speedBucket, assigned.id, line, langOverride)
         }
@@ -468,14 +478,9 @@ class TtsPlaybackController(
         stopPlaybackInternal(stopFgs = false)
 
         val engineId = modelManager.resolveEffectiveTtsEngineId()
-        val isCustomVits = engineId == ModelDownloadManager.PACK_TTS_CUSTOM_VITS
-        val voiceMap = voices.associateBy { it.id }
+        val selection = LineVoices(engineId, voices)
         val charMap = characters.associateBy { it.characterId }
-        val fallbackVoice = if (isCustomVits) {
-            builtinCustomVoice
-        } else {
-            voices.firstOrNull { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
-        }
+        val fallbackVoice = selection.fallback
         if (fallbackVoice == null) {
             stopPlaybackFgs()
             _state.value = _state.value.copy(
@@ -488,13 +493,13 @@ class TtsPlaybackController(
         val startIdx = scriptLines.indexOfFirst { it.lineOrder >= startFromOrder }.coerceAtLeast(0)
         val tierTag = modelManager.activeTtsTierTag()
         val modelVersion = modelManager.activeModelVersionTag()
-        val speedSnapshot = if (isCustomVits) _state.value.playbackSpeed else 1.0f
+        val speedSnapshot = if (selection.fixed) _state.value.playbackSpeed else 1.0f
         val speedBucket = ChapterAudioCacheManager.formatSpeedBucket(speedSnapshot)
         val engineReady = modelManager.isTtsCoreReady()
 
         val firstLine = scriptLines.getOrNull(startIdx)
         val firstCached = if (firstLine != null) {
-            val assigned = resolveVoiceForLine(isCustomVits, charMap[firstLine.characterId], voiceMap, fallbackVoice)
+            val assigned = selection.resolve(charMap[firstLine.characterId])
                 ?: fallbackVoice
             val key = buildLineKey(
                 bookId, chapterIndex, tierTag, modelVersion, speedBucket,
@@ -538,7 +543,7 @@ class TtsPlaybackController(
 
             var activeDaemon: ITtsDaemon? = null
             var engineLoaded = false
-            var activeSr = if (isCustomVits) 44100 else DEFAULT_SAMPLE_RATE
+            var activeSr = if (engineId == ModelDownloadManager.PACK_TTS_CUSTOM_VITS) 44100 else DEFAULT_SAMPLE_RATE
 
             suspend fun ensureEngineReadyForSynthesis(): ITtsDaemon? {
                 if (engineLoaded && activeDaemon != null) return activeDaemon
@@ -562,7 +567,7 @@ class TtsPlaybackController(
                 return d
             }
 
-            val packetQueue = Channel<PlaybackPacket>(capacity = 96)
+            val packetQueue = Channel<PlaybackPacket>(capacity = if (engineId == ModelDownloadManager.PACK_TTS_MILI) 16 else 96)
 
             val consumerJob = launch(Dispatchers.IO) {
                 val pendingPrebuf = ArrayList<PlaybackPacket.AudioChunk>(16)
@@ -572,6 +577,8 @@ class TtsPlaybackController(
                 var activeLineMeta: PlaybackPacket.LineStarted? = null
 
                 fun applyLineMeta(meta: PlaybackPacket.LineStarted) {
+                    Log.i(TAG, "Playing ch=$chapterIndex line=${meta.lineOrder} tier=$tierTag " +
+                        "sid=${speakerIdForVoiceId(meta.voiceId)} cached=${meta.fromCache}")
                     _state.value = _state.value.copy(
                         currentLineOrder = meta.lineOrder,
                         currentLineText = meta.text,
@@ -586,10 +593,22 @@ class TtsPlaybackController(
                     launch { onProgressUpdated(bookId, chapterIndex, meta.lineOrder) }
                 }
 
+                var written = 0L
+                var playingTrack: AudioTrack? = null
                 fun writeAudioChunkBlocking(chunk: PlaybackPacket.AudioChunk) {
                     ensureAudioTrackStarted(chunk.sampleRate)
                     val track = audioTrack ?: return
-                    track.write(chunk.pcm, 0, chunk.pcm.size, AudioTrack.WRITE_BLOCKING)
+                    if (playingTrack !== track) {
+                        playingTrack = track
+                        written = track.playbackHeadPosition.toLong() and 0xffffffffL
+                    }
+                    var offset = 0
+                    while (isActive && offset < chunk.pcm.size) {
+                        val n = track.write(chunk.pcm, offset, chunk.pcm.size - offset, AudioTrack.WRITE_BLOCKING)
+                        if (n <= 0) break
+                        offset += n
+                        written += n
+                    }
                 }
 
                 fun flushPrebuffer() {
@@ -659,6 +678,17 @@ class TtsPlaybackController(
 
                         PlaybackPacket.ChapterDone -> {
                             flushPrebuffer()
+                            // WRITE_BLOCKING can return before the last frames are heard.
+                            // Let the track drain before the next chapter releases it.
+                            val track = playingTrack
+                            if (track != null && track === audioTrack) {
+                                withTimeoutOrNull(3000L) {
+                                    while (isActive && track === audioTrack &&
+                                        (track.playbackHeadPosition.toLong() and 0xffffffffL) < written) delay(20)
+                                }
+                                Log.i(TAG, "Chapter drained ch=$chapterIndex tier=$tierTag frames=$written " +
+                                    "played=${track.playbackHeadPosition} underruns=${track.underrunCount}")
+                            }
                             break
                         }
                     }
@@ -673,9 +703,9 @@ class TtsPlaybackController(
                     val nextLine = scriptLines.getOrNull(i + 1)
                     val isParagraphEnd = nextLine == null || nextLine.paragraphIndex != line.paragraphIndex
                     val charEntity = charMap[line.characterId]
-                    val assigned = resolveVoiceForLine(isCustomVits, charEntity, voiceMap, fallbackVoice)
+                    val assigned = selection.resolve(charEntity)
                         ?: fallbackVoice
-                    val curSpeed = if (isCustomVits) _state.value.playbackSpeed else 1.0f
+                    val curSpeed = if (selection.fixed) _state.value.playbackSpeed else 1.0f
                     val curSpeedBucket = ChapterAudioCacheManager.formatSpeedBucket(curSpeed)
                     val cacheKey = buildLineKey(
                         bookId = bookId,
@@ -696,7 +726,7 @@ class TtsPlaybackController(
                                 "sr=${cached.sampleRate} samples=${cached.pcm.size}"
                         )
                         _state.value = _state.value.copy(activeSampleRate = cached.sampleRate)
-                        val processed = applyPlaybackDspIfNeeded(cached.pcm, cached.sampleRate, isCustomVits)
+                        val processed = applyPlaybackDspIfNeeded(cached.pcm, cached.sampleRate, selection.fixed)
                         packetQueue.send(
                             PlaybackPacket.LineStarted(
                                 lineOrder = line.lineOrder,
@@ -722,7 +752,7 @@ class TtsPlaybackController(
                     }
                     _state.value = _state.value.copy(isSynthesizing = true)
 
-                    if (isCustomVits) {
+                    if (selection.fixed) {
                         packetQueue.send(
                             PlaybackPacket.LineStarted(
                                 lineOrder = line.lineOrder,
@@ -736,8 +766,9 @@ class TtsPlaybackController(
                                 prebufferSamples = 0
                             )
                         )
-                        val synthRes = synthesizeCustomVitsLine(
+                        val synthRes = synthesizeFixedVoiceLine(
                             d = d,
+                            mili = engineId == ModelDownloadManager.PACK_TTS_MILI,
                             line = line,
                             isParagraphEnd = isParagraphEnd,
                             speed = curSpeed,
@@ -767,7 +798,7 @@ class TtsPlaybackController(
                             if (errMsg.isNotBlank()) {
                                 _state.value = _state.value.copy(statusHint = PlaybackHint(R.string.reading_stopped, errMsg))
                             }
-                            if (status == -4) {
+                            if (status == -4 || engineId == ModelDownloadManager.PACK_TTS_MILI) {
                                 finishedNormally = false
                                 break
                             }
@@ -904,14 +935,9 @@ class TtsPlaybackController(
             return
         }
         val engineId = modelManager.resolveEffectiveTtsEngineId()
-        val isCustomVits = engineId == ModelDownloadManager.PACK_TTS_CUSTOM_VITS
-        val voiceMap = voices.associateBy { it.id }
+        val selection = LineVoices(engineId, voices)
         val charMap = characters.associateBy { it.characterId }
-        val fallbackVoice = if (isCustomVits) {
-            builtinCustomVoice
-        } else {
-            voices.firstOrNull { it.cleanWavPath.isNotBlank() && File(it.cleanWavPath).isFile }
-        }
+        val fallbackVoice = selection.fallback
         if (fallbackVoice == null) {
             _state.value = _state.value.copy(statusHint = PlaybackHint(R.string.add_voice))
             return
@@ -922,7 +948,7 @@ class TtsPlaybackController(
 
         val tierTag = modelManager.activeTtsTierTag()
         val modelVersion = modelManager.activeModelVersionTag()
-        val speedSnapshot = if (isCustomVits) _state.value.playbackSpeed else 1.0f
+        val speedSnapshot = if (selection.fixed) _state.value.playbackSpeed else 1.0f
         val speedBucket = ChapterAudioCacheManager.formatSpeedBucket(speedSnapshot)
         val langOverride = _state.value.languageOverride
         val total = scriptLines.size
@@ -931,7 +957,7 @@ class TtsPlaybackController(
 
         precacheJob = scope.launch {
             val keys = scriptLines.map { line ->
-                val assigned = resolveVoiceForLine(isCustomVits, charMap[line.characterId], voiceMap, fallbackVoice)
+                val assigned = selection.resolve(charMap[line.characterId])
                     ?: fallbackVoice
                 buildLineKey(bookId, chapterIndex, tierTag, modelVersion, speedBucket, assigned.id, line, langOverride) to assigned
             }
@@ -984,9 +1010,10 @@ class TtsPlaybackController(
                 val (key, assigned) = keys[idx]
                 if (audioCache.isCached(key)) continue
 
-                if (isCustomVits) {
-                    val (status, errMsg, rawLinePcm) = synthesizeCustomVitsLine(
+                if (selection.fixed) {
+                    val (status, errMsg, rawLinePcm) = synthesizeFixedVoiceLine(
                         d = d,
+                        mili = engineId == ModelDownloadManager.PACK_TTS_MILI,
                         line = line,
                         isParagraphEnd = isParagraphEnd,
                         speed = speedSnapshot,
@@ -1005,8 +1032,8 @@ class TtsPlaybackController(
                             precacheDone = done,
                             statusHint = PlaybackHint(R.string.caching_chapter, done, total)
                         )
-                    } else if (status == -4) {
-                        daemon = null
+                    } else if (status == -4 || engineId == ModelDownloadManager.PACK_TTS_MILI) {
+                        if (status == -4) daemon = null
                         aborted = true
                         _state.value = _state.value.copy(statusHint = PlaybackHint(R.string.caching_stopped, errMsg))
                         break
@@ -1085,10 +1112,11 @@ class TtsPlaybackController(
     }
 
     /**
-     * 单阶段定制 VITS 行合成：中文有声书规整 + 34 字短句切分 + 声学级变速 + 标点分级纯零停顿拼接。
+     * Mili handles its own punctuation and number normalization. Only Melo needs extra pauses.
      */
-    private suspend fun synthesizeCustomVitsLine(
+    private suspend fun synthesizeFixedVoiceLine(
         d: ITtsDaemon,
+        mili: Boolean,
         line: ScriptLine,
         isParagraphEnd: Boolean,
         speed: Float,
@@ -1096,7 +1124,9 @@ class TtsPlaybackController(
         sampleRate: Int,
         isJobActive: () -> Boolean
     ): Triple<Int, String, FloatArray> {
-        val splitChunks = SentenceSplitter.splitForCustomVitsWithPauses(
+        val splitChunks = if (mili) {
+            SentenceSplitter.splitForTts(line.text, maxChars = 60).map { SplitChunk(it, 0) }
+        } else SentenceSplitter.splitForCustomVitsWithPauses(
             text = line.text,
             maxChars = SentenceSplitter.MAX_CHARS_CUSTOM_VITS,
             isParagraphEnd = isParagraphEnd,
@@ -1141,7 +1171,12 @@ class TtsPlaybackController(
                 done.complete(-3 to (t.message ?: context.getString(R.string.synthesis_error)))
             }
             val (status, errMsg) = done.await()
-            if (status != 0) return Triple(status, errMsg, FloatArray(0))
+            if (status != 0) {
+                val message = if (mili && status != -4 && status != -5) {
+                    context.getString(R.string.mili_synthesis_failed)
+                } else errMsg
+                return Triple(status, message, FloatArray(0))
+            }
             if (subPieces.isNotEmpty()) {
                 assembled.addAll(subPieces)
                 val pauseSamples = ((sampleRate.toLong() * chunk.pauseAfterMs) / 1000L).toInt().coerceAtLeast(0)
@@ -1354,7 +1389,8 @@ class TtsPlaybackController(
                     .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                     .build()
             )
-            .setBufferSizeInBytes(maxOf(minBuf * 4, safeSr * 4 * 2))
+            .setBufferSizeInBytes(if (modelManager.resolveEffectiveTtsEngineId() == ModelDownloadManager.PACK_TTS_MILI)
+                maxOf(minBuf * 2, safeSr) else maxOf(minBuf * 4, safeSr * 4 * 2))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
             .apply { play() }

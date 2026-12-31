@@ -206,7 +206,7 @@ private fun VideoModelRow(pack: ModelPackUiState, batch: VideoImport) {
             if (pack.isDownloading) LinearProgressIndicator({ pack.progress }, Modifier.fillMaxWidth())
             else if (!pack.isDownloaded) {
                 Button(onClick = { batch.download(pack.id) }) {
-                    Text(stringResource(R.string.download) + " · " + pack.sizeLabel)
+                    Text(stringResource(R.string.download) + " · " + pack.displaySizeLabel())
                 }
             }
         }

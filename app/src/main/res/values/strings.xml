@@ -147,7 +147,7 @@
     <string name="caching_stopped">Caching stopped: %1$s</string>
     <string name="engine_stopped">The speech engine stopped unexpectedly</string>
     <string name="caching_error">Caching error</string>
-    <string name="caching_paused">Caching paused (%1$d/%2$d saved)</string>
+    <string name="caching_paused">Caching paused (saved %1$d/%2$d)</string>
     <string name="caching_complete">Chapter cached (%1$d/%2$d)</string>
     <string name="caching_cancelled">Caching stopped (finished lines kept)</string>
     <string name="building_voiceprint">Building the voiceprint for “%1$s” (first time only)…</string>
@@ -178,7 +178,7 @@
     <string name="import_book">Import book</string>
     <string name="indexing_library">Indexing chapters and scanning characters…</string>
     <string name="library_empty">Your library is empty</string>
-    <string name="library_empty_hint">Import a local EPUB or a large TXT novel (GBK / UTF-8 detected automatically). Main characters are found within seconds and matched to the voices you have saved.</string>
+    <string name="library_empty_hint">Import an EPUB or TXT book. For Chinese books, three built-in Mandarin voices can read the narrator and characters aloud. No recording or download needed.</string>
     <string name="import_first_book">Import your first EPUB / TXT</string>
     <string name="delete_book">Delete book</string>
     <plurals name="book_metadata">
@@ -240,7 +240,7 @@
     <string name="record_and_assign">Record a new voice and assign it</string>
 
     <string name="models_title">Local models</string>
-    <string name="models_tagline">Download only what you need. Models run offline.</string>
+    <string name="models_tagline">Mandarin voices are included. Download other models as needed.</string>
     <string name="memory_status">Speech and cache</string>
     <string name="process_main">Reader (:main)</string>
     <string name="active_engine">Active speech engine</string>
@@ -280,21 +280,21 @@
     <string name="previous_chapter">Previous chapter</string>
     <string name="play_pause_action">Play/Pause</string>
     <string name="next_chapter">Next chapter</string>
-    <string name="display_language">Display &amp; language</string>
+    <string name="display_language">Reading and audio settings</string>
     <plurals name="chapter_list">
         <item quantity="one">Contents (%1$d chapter)</item>
         <item quantity="other">Contents (%1$d chapters)</item>
     </plurals>
-    <string name="display_settings">Display &amp; reading language</string>
+    <string name="display_settings">Reading and audio settings</string>
     <string name="text_size">Text size (%1$dsp)</string>
     <string name="speech_engine">Speech engine</string>
     <string name="builtin_voices_hint">Built-in voices (True-BERT, two female voices · instant switch)</string>
     <string name="per_character">Per character</string>
     <string name="clear_female">Clear female</string>
     <string name="gentle_female">Gentle female</string>
-    <string name="speed_settings">Reading speed (lossless duration control)</string>
+    <string name="speed_settings">Reading speed</string>
     <string name="sound_settings">Sound profile (real-time on-device DSP · applies immediately)</string>
-    <string name="reading_language">Reading language lock (Qwen3-TTS is multilingual)</string>
+    <string name="reading_language">Reading language for Qwen3-TTS</string>
     <string name="auto_language">Auto</string>
     <string name="change_line_speaker">Change who speaks this line</string>
 
@@ -302,7 +302,6 @@
     <string name="studio_tagline">Save voices for offline use</string>
     <string name="import_file">Import file</string>
     <string name="builtin_count">Built-in voices (%1$d)</string>
-    <string name="builtin_tagline">True-BERT · instant switch</string>
     <string name="recorded_count">Recorded voices (%1$d)</string>
     <string name="recording_sources">Internal audio / mic</string>
     <string name="recorded_empty">No recorded voices yet. Use “Internal audio” or “Microphone” above.</string>
@@ -326,7 +325,7 @@
     <string name="custom_voice_label">Custom</string>
     <string name="default_voice_name">%1$s voice #%2$d</string>
     <string name="voice_ready">Voice ready · preview, name and save</string>
-    <string name="preview_denoised">Preview denoised (%1$.1fs)</string>
+    <string name="preview_denoised">Preview denoised (%1$.1f s)</string>
     <string name="preview_original">Preview 24 kHz original</string>
     <string name="choose_track">Choose the track to clone from (with no background music, the 24 kHz original keeps more detail)</string>
     <string name="original_option">✨ 24 kHz original</string>
@@ -340,7 +339,7 @@
     <string name="save_voice">Save to voice library</string>
     <string name="builtin_id">Built-in · %1$s</string>
     <string name="builtin_audio_details">♀ Female · native 44.1 kHz · available for auto-casting</string>
-    <string name="voice_duration">%1$.1fs · %2$s</string>
+    <string name="voice_duration">%1$.1f s · %2$s</string>
     <string name="rename">Rename</string>
     <string name="delete">Delete</string>
     <string name="edit_voice">Edit voice</string>
@@ -410,7 +409,7 @@
     <string name="sample_man">“One moment, if you please. Let me say a word.”</string>
     <string name="sample_woman">“Mind the path ahead. It gets steep after the bridge.”</string>
     <string name="speech_section">Speech</string>
-    <string name="speech_hint">Choose one engine for live reading and audio caching. Import a voice pack for MeloTTS or use Qwen3-TTS with recordings.</string>
+    <string name="speech_hint">Choose Mili for instant Mandarin reading, import a MeloTTS pack or clone a recorded voice with Qwen3-TTS.</string>
     <string name="recording_section">Recordings</string>
     <string name="recording_hint">Optional tools for recording and importing voices. Skip these if you only use built-in voices.</string>
     <string name="director_standard">Qwen3 1.7B · Standard</string>
@@ -469,4 +468,16 @@
     <string name="video_bilibili">Bilibili</string>
     <string name="video_youtube">YouTube</string>
     <string name="video_silent">No system sound captured. The player may block recording. Try importing a local file.</string>
+    <string name="mili_linxi">Linxi</string>
+    <string name="mili_suqing">Suqing</string>
+    <string name="mili_luchuan">Luchuan</string>
+    <string name="engine_mili">Mili-TTS</string>
+    <string name="pack_mili">Mili-TTS · Mandarin voices</string>
+    <string name="mili_hint">For Mandarin, Linxi narrates, Suqing reads female roles and Luchuan reads male roles. No recording or download needed.</string>
+    <string name="mili_details">%1$s · Mili-TTS · 24 kHz</string>
+    <string name="mili_load_failed">Could not load the built-in Mili voices. Check available storage and try again.</string>
+    <string name="mili_synthesis_failed">Mili could not read this line. Try again or choose another engine.</string>
+    <string name="dialogue_quote">“%1$s”</string>
+    <string name="recorder_time">%1$.1f s / %2$.0f s</string>
+    <string name="overlay_time">%1$02d:%2$02d / %3$d s</string>
 </resources>

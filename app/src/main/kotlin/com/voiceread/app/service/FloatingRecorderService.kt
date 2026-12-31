@@ -522,7 +522,7 @@ class FloatingRecorderService : Service() {
                     removeSettingsPopup()
                     val secInt = st.elapsedSec.toInt()
                     val maxInt = st.maxSec.toInt()
-                    recTimerText?.text = String.format(resources.configuration.locales[0], "%02d:%02d / %ds", secInt / 60, secInt % 60, maxInt)
+                    recTimerText?.text = getString(R.string.overlay_time, secInt / 60, secInt % 60, maxInt)
                     val dotBg = recSignalDot?.background as? GradientDrawable
                     dotBg?.setColor(
                         Color.parseColor(if (st.isSignalDetected) "#10B981" else "#64748B")

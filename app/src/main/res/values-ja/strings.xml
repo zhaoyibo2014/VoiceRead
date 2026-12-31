@@ -177,7 +177,7 @@
     <string name="import_book">本を追加</string>
     <string name="indexing_library">章と登場人物を解析中…</string>
     <string name="library_empty">本棚にまだ本がありません</string>
-    <string name="library_empty_hint">端末の EPUB または TXT を追加してください。文字コード（GBK / UTF-8）を自動判別し、主な登場人物に保存済みの声を割り当てます。</string>
+    <string name="library_empty_hint">EPUB または TXT の本を追加してください。中国語の本は、録音やダウンロードなしで、内蔵の3つの声で役ごとに読み分けられます。</string>
     <string name="import_first_book">最初の EPUB / TXT を追加</string>
     <string name="delete_book">本を削除</string>
     <plurals name="book_metadata">
@@ -235,7 +235,7 @@
     <string name="record_and_assign">新しい声を録音して割り当てる</string>
 
     <string name="models_title">ローカルモデル</string>
-    <string name="models_tagline">必要なモデルだけをダウンロードしてオフラインで使えます。</string>
+    <string name="models_tagline">中国語の音声は内蔵されています。他のモデルは必要に応じてダウンロードできます。</string>
     <string name="memory_status">読み上げとキャッシュ</string>
     <string name="process_main">リーダー (:main)</string>
     <string name="active_engine">使用中の音声エンジン</string>
@@ -275,20 +275,20 @@
     <string name="previous_chapter">前の章</string>
     <string name="play_pause_action">再生・一時停止</string>
     <string name="next_chapter">次の章</string>
-    <string name="display_language">表示と言語</string>
+    <string name="display_language">表示と読み上げの設定</string>
     <plurals name="chapter_list">
         <item quantity="other">目次（全%1$d章）</item>
     </plurals>
-    <string name="display_settings">表示と読み上げ言語</string>
+    <string name="display_settings">表示と読み上げの設定</string>
     <string name="text_size">文字サイズ（%1$dsp）</string>
     <string name="speech_engine">音声エンジン</string>
     <string name="builtin_voices_hint">内蔵音声（True-BERT · 女性2人の声を即時切替）</string>
     <string name="per_character">登場人物別</string>
     <string name="clear_female">澄んだ声</string>
     <string name="gentle_female">優しい声</string>
-    <string name="speed_settings">読み上げ速度（音質を維持）</string>
+    <string name="speed_settings">読み上げ速度</string>
     <string name="sound_settings">音質（端末内の DSP で即時反映）</string>
-    <string name="reading_language">読み上げ言語（Qwen3-TTS は多言語対応）</string>
+    <string name="reading_language">Qwen3-TTS の読み上げ言語</string>
     <string name="auto_language">自動</string>
     <string name="change_line_speaker">このセリフの話者を変更</string>
 
@@ -296,7 +296,6 @@
     <string name="studio_tagline">声を録音して名前を付け、端末に保存</string>
     <string name="import_file">ファイル</string>
     <string name="builtin_count">内蔵音声（%1$d）</string>
-    <string name="builtin_tagline">True-BERT · 即時切替</string>
     <string name="recorded_count">録音した声（%1$d）</string>
     <string name="recording_sources">端末内の音声・マイク</string>
     <string name="recorded_empty">録音はまだありません。上の「端末内の音声」か「マイク」を選んでください。</string>
@@ -320,7 +319,7 @@
     <string name="custom_voice_label">カスタム</string>
     <string name="default_voice_name">%1$sボイス #%2$d</string>
     <string name="voice_ready">抽出完了 · 試聴して名前を付けて保存</string>
-    <string name="preview_denoised">ノイズ除去後を試聴（%1$.1fs）</string>
+    <string name="preview_denoised">ノイズ除去後を試聴（%1$.1f秒）</string>
     <string name="preview_original">24 kHz の原音を試聴</string>
     <string name="choose_track">複製する音声を選択してください。BGM がない場合は 24 kHz の原音がおすすめです。</string>
     <string name="original_option">✨ 原音 24 kHz</string>
@@ -334,7 +333,7 @@
     <string name="save_voice">ボイスに保存</string>
     <string name="builtin_id">内蔵 · %1$s</string>
     <string name="builtin_audio_details">♀ 女性 · 44.1 kHz · 自動配役に対応</string>
-    <string name="voice_duration">%1$.1fs · %2$s</string>
+    <string name="voice_duration">%1$.1f秒 · %2$s</string>
     <string name="rename">名前を変更</string>
     <string name="delete">削除</string>
     <string name="edit_voice">声を編集</string>
@@ -404,7 +403,7 @@
     <string name="sample_man">「少しお待ちください。一言よろしいですか」</string>
     <string name="sample_woman">「この先は急な坂です。足元に気をつけて」</string>
     <string name="speech_section">読み上げ</string>
-    <string name="speech_hint">読み上げと音声キャッシュに使うエンジンを1つ選びます。MeloTTS は音声パック、Qwen3-TTS は録音を使います。</string>
+    <string name="speech_hint">中国語は Mili ですぐに再生できます。MeloTTS の音声パックや Qwen3-TTS の録音音声も使えます。</string>
     <string name="recording_section">録音の処理</string>
     <string name="recording_hint">録音や音声の取り込みに使う追加機能です。内蔵音声だけなら不要です。</string>
     <string name="director_standard">Qwen3 1.7B · 標準</string>
@@ -463,4 +462,16 @@
     <string name="video_bilibili">Bilibili</string>
     <string name="video_youtube">YouTube</string>
     <string name="video_silent">内部音声を録音できませんでした。録音が制限されている場合は端末のファイルを読み込んでください。</string>
+    <string name="mili_linxi">林溪</string>
+    <string name="mili_suqing">蘇晴</string>
+    <string name="mili_luchuan">陸川</string>
+    <string name="engine_mili">Mili-TTS</string>
+    <string name="pack_mili">Mili-TTS · 中国語の内蔵音声</string>
+    <string name="mili_hint">中国語の語りは林溪、女性役は蘇晴、男性役は陸川が担当します。録音やダウンロードは不要です。</string>
+    <string name="mili_details">%1$s · Mili-TTS · 24 kHz</string>
+    <string name="mili_load_failed">Mili の内蔵音声を読み込めません。空き容量を確認して、もう一度お試しください。</string>
+    <string name="mili_synthesis_failed">Mili でこの文を読み上げられません。再試行するか、別のエンジンを選んでください。</string>
+    <string name="dialogue_quote">「%1$s」</string>
+    <string name="recorder_time">%1$.1f秒 / %2$.0f秒</string>
+    <string name="overlay_time">%1$02d:%2$02d / %3$d秒</string>
 </resources>

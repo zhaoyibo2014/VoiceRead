@@ -141,13 +141,13 @@
     <string name="chapter_finished">本章朗读完毕</string>
     <string name="download_engine">请先在「模型」页导入或下载离线语音引擎</string>
     <string name="add_voice">请先在「声线」页采集或导入一条声线</string>
-    <string name="chapter_already_cached">本章已全部离线缓存（%1$d/%1$d 句），随时零耗电秒播</string>
+    <string name="chapter_already_cached">本章已缓存（%1$d/%1$d 句）</string>
     <string name="caching_chapter">正在缓存本章（%1$d/%2$d）…</string>
     <string name="caching_stopped">缓存中断：%1$s</string>
     <string name="engine_stopped">本地语音引擎意外中断</string>
     <string name="caching_error">缓存合成异常</string>
     <string name="caching_paused">已暂停缓存（已保存 %1$d/%2$d 句）</string>
-    <string name="caching_complete">本章缓存完成（%1$d/%2$d 句），现可零耗电秒播</string>
+    <string name="caching_complete">本章缓存完成（%1$d/%2$d 句）</string>
     <string name="caching_cancelled">已停止章节缓存（已完成句子已保留）</string>
     <string name="building_voiceprint">首次提取「%1$s」声纹特征（仅首次）…</string>
     <string name="engine_released">已释放本地推理引擎内存</string>
@@ -177,7 +177,7 @@
     <string name="import_book">导入书籍</string>
     <string name="indexing_library">正在流式建章并自动扫描全书主要人物…</string>
     <string name="library_empty">你的私人有声书架还是空的</string>
-    <string name="library_empty_hint">支持导入本地 EPUB 或超大 TXT 小说（自动识别 GBK / UTF-8），导入后 2 秒内自动拆解主要人物并搭配你刻录的声线</string>
+    <string name="library_empty_hint">导入 EPUB 或 TXT 中文书，即可用三种内置普通话音色分角色听书。无需录音或下载模型。</string>
     <string name="import_first_book">导入第一本 EPUB / TXT</string>
     <string name="delete_book">删除书籍</string>
     <plurals name="book_metadata">
@@ -219,7 +219,7 @@
     <string name="choose_voice_for">为「%1$s」选择声线</string>
     <string name="voice_match_hint">已自动把同性别声线置顶推荐 · 点击即可绑定</string>
     <string name="suggested">✨ 推荐</string>
-    <string name="built_in">预置精调</string>
+    <string name="built_in">内置</string>
     <string name="all_voices">全部</string>
     <string name="female_voice">♀ 女声</string>
     <string name="male_voice">♂ 男声</string>
@@ -230,12 +230,12 @@
     <string name="recorded">本地录制</string>
     <string name="matched">匹配</string>
     <string name="narrator_neutral">◎ 旁白/中性</string>
-    <string name="builtin_details">%1$s · 0ms 瞬切 · 真 BERT 韵律</string>
+    <string name="builtin_details">%1$s · MeloTTS · 真 BERT 韵律</string>
     <string name="voice_selected">已选</string>
     <string name="record_and_assign">现场新录一条声线并绑定</string>
 
     <string name="models_title">本地模型</string>
-    <string name="models_tagline">按用途选择，下载后可离线使用。</string>
+    <string name="models_tagline">已内置普通话音色，其他模型可按需下载。</string>
     <string name="memory_status">朗读状态与缓存</string>
     <string name="process_main">主阅读器进程 (:main)</string>
     <string name="active_engine">当前朗读引擎档位</string>
@@ -275,28 +275,27 @@
     <string name="previous_chapter">上一章</string>
     <string name="play_pause_action">播放/暂停</string>
     <string name="next_chapter">下一章</string>
-    <string name="display_language">排版与语种</string>
+    <string name="display_language">阅读与朗读设置</string>
     <plurals name="chapter_list">
         <item quantity="other">目录（共 %1$d 章）</item>
     </plurals>
-    <string name="display_settings">阅读质感与朗读语种</string>
+    <string name="display_settings">阅读与朗读设置</string>
     <string name="text_size">正文字号 (%1$dsp)</string>
     <string name="speech_engine">离线朗读引擎</string>
-    <string name="builtin_voices_hint">离线精调原声切换（真 BERT 双女声 · 0ms 瞬切）</string>
+    <string name="builtin_voices_hint">MeloTTS 双女声，可按角色分声或固定一种音色。</string>
     <string name="per_character">按角色分声</string>
     <string name="clear_female">清润女声</string>
     <string name="gentle_female">温婉女声</string>
-    <string name="speed_settings">朗读语速（声学时长无损调节）</string>
+    <string name="speed_settings">朗读语速</string>
     <string name="sound_settings">听感风格（端侧实时广播级 DSP · 切换即时生效）</string>
-    <string name="reading_language">跨语种朗读语言锁定（Qwen3-TTS 原生支持多语种）</string>
+    <string name="reading_language">Qwen3-TTS 朗读语种</string>
     <string name="auto_language">自动识别</string>
     <string name="change_line_speaker">修改这句台词的说话人</string>
 
     <string name="studio_title">声线工坊</string>
     <string name="studio_tagline">一次采集、自定义命名并永久本地复用</string>
     <string name="import_file">导入文件</string>
-    <string name="builtin_count">预置离线精调原声 (%1$d)</string>
-    <string name="builtin_tagline">真 BERT 韵律 · 0ms 瞬切</string>
+    <string name="builtin_count">内置音色（%1$d）</string>
     <string name="recorded_count">本地录制声线 (%1$d)</string>
     <string name="recording_sources">手机内录 / 麦克风</string>
     <string name="recorded_empty">暂无本地录制声线。使用上方「手机内录」或「麦克风」即可录制。</string>
@@ -320,7 +319,7 @@
     <string name="custom_voice_label">声线</string>
     <string name="default_voice_name">我的%1$s #%2$d</string>
     <string name="voice_ready">声线已提取就绪 · 试听并命名保存</string>
-    <string name="preview_denoised">试听降噪干声 (%1$.1fs)</string>
+    <string name="preview_denoised">试听降噪干声 (%1$.1f 秒)</string>
     <string name="preview_original">24kHz 原声试听</string>
     <string name="choose_track">选择用于克隆的音轨（无配乐时选 24kHz 原声保留高频泛音，还原度更高）</string>
     <string name="original_option">✨ 24kHz 原声直出</string>
@@ -332,9 +331,9 @@
     <string name="discard">放弃</string>
     <string name="custom_voice">自定义声线</string>
     <string name="save_voice">永久保存到声线库</string>
-    <string name="builtin_id">预置精调 · %1$s</string>
+    <string name="builtin_id">内置 · %1$s</string>
     <string name="builtin_audio_details">♀ 女声 · 44.1kHz 原生直出 · 剧本拆声自动可用</string>
-    <string name="voice_duration">%1$.1fs · %2$s</string>
+    <string name="voice_duration">%1$.1f 秒 · %2$s</string>
     <string name="rename">重命名</string>
     <string name="delete">删除</string>
     <string name="edit_voice">编辑声线信息</string>
@@ -404,7 +403,7 @@
     <string name="sample_man">“各位且慢，容老夫说一句公道话。”</string>
     <string name="sample_woman">“公子留步，前面山路险峻，请多加小心。”</string>
     <string name="speech_section">朗读与配音</string>
-    <string name="speech_hint">实时朗读和缓存音频用，任选一个引擎。MeloTTS 需要导入声线包，Qwen3-TTS 使用录音克隆。</string>
+    <string name="speech_hint">Mili 可直接听中文书。也可以导入 MeloTTS 声线包，或用 Qwen3-TTS 克隆录音。</string>
     <string name="recording_section">录音处理</string>
     <string name="recording_hint">录制或导入声线时按需使用。只用内置声线听书可以跳过。</string>
     <string name="director_standard">Qwen3 1.7B · 标准</string>
@@ -463,4 +462,16 @@
     <string name="video_bilibili">B站</string>
     <string name="video_youtube">YouTube</string>
     <string name="video_silent">未录到系统声音，播放器可能限制了内录。可改为导入本地文件。</string>
+    <string name="mili_linxi">林溪</string>
+    <string name="mili_suqing">苏晴</string>
+    <string name="mili_luchuan">陆川</string>
+    <string name="engine_mili">Mili-TTS</string>
+    <string name="pack_mili">Mili-TTS · 内置普通话</string>
+    <string name="mili_hint">默认由林溪读旁白，苏晴读女角，陆川读男角。无需录音或下载。</string>
+    <string name="mili_details">%1$s · Mili-TTS · 24 kHz</string>
+    <string name="mili_load_failed">无法加载 Mili 内置音色，请检查剩余存储空间后重试。</string>
+    <string name="mili_synthesis_failed">Mili 无法朗读这一句，请重试或切换引擎。</string>
+    <string name="dialogue_quote">“%1$s”</string>
+    <string name="recorder_time">%1$.1f 秒 / %2$.0f 秒</string>
+    <string name="overlay_time">%1$02d:%2$02d / %3$d 秒</string>
 </resources>

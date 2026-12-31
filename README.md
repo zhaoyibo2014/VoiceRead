@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/logo.png" alt="VoiceRead Logo" width="116" />
   <h1>VoiceRead (声阅)</h1>
-  <p><strong>100% Offline On-Device AI Voice-Cloning Audiobook & Multi-Cast Drama Reader for Android</strong></p>
+  <p><strong>Offline audiobooks with a built-in Mandarin cast and optional voice cloning</strong></p>
   <p>
     <a href="README.md"><strong>English</strong></a> &nbsp;|&nbsp;
     <a href="README_ZH.md">简体中文</a>
@@ -10,24 +10,30 @@
     <a href="https://github.com/zhaoyibo2014/VoiceRead/actions/workflows/build-android.yml"><img src="https://github.com/zhaoyibo2014/VoiceRead/actions/workflows/build-android.yml/badge.svg" alt="Android CI" /></a>
     <a href="https://github.com/zhaoyibo2014/VoiceRead/releases/latest"><img src="https://img.shields.io/github/v/release/zhaoyibo2014/VoiceRead?color=0A6655&style=flat-square" alt="Latest Release" /></a>
     <img src="https://img.shields.io/badge/Platform-Android%2010%2B%20(ARM64)-0A6655?style=flat-square" alt="Android 10+" />
-    <img src="https://img.shields.io/badge/APK%20Size-~20%20MB-0A6655?style=flat-square" alt="APK Size" />
+    <img src="https://img.shields.io/badge/APK%20Size-~39%20MiB-0A6655?style=flat-square" alt="APK Size" />
     <img src="https://img.shields.io/badge/Offline-100%25%20On--Device-10B981?style=flat-square" alt="100% Offline" />
     <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=flat-square" alt="Jetpack Compose" />
     <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
   </p>
 </div>
 
-**Android ARM64** · [Download VoiceRead 1.0.0-alpha8 (APK)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha8-windows-1.0.2/VoiceRead-v1.0.0-alpha8-arm64.apk)
+**Android 10+ · ARM64** · [Download VoiceRead 1.0.0-alpha9 (APK)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.2/VoiceRead-v1.0.0-alpha9-arm64.apk) · [Quick start in six languages](docs/ANDROID.md#english)
 
-**Windows x64** · [Download VoiceRead 1.0.2 (EXE)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha8-windows-1.0.2/VoiceRead-1.0.2-Windows-x64-Setup.exe) · [Usage and build instructions](windows/README.md)
+**Windows x64** · [Download VoiceRead 1.0.2 (EXE)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.2/VoiceRead-1.0.2-Windows-x64-Setup.exe) · [Usage and build instructions](windows/README.md)
 
-Windows 1.0.2 supports the same six interface languages as Android. The app follows the Windows display language at startup and shows 声阅 in Simplified Chinese, 聲閱 in Traditional Chinese and VoiceRead otherwise.
+The Windows 1.0.2 installer is unchanged. It supports the same six interface languages as Android. The app follows the Windows display language at startup and shows 声阅 in Simplified Chinese, 聲閱 in Traditional Chinese and VoiceRead otherwise.
 
 ---
 
-**VoiceRead (声阅)** turns any local **EPUB / TXT** book into a multi-character voiced audiobook using **100% offline on-device AI voice cloning** — no cloud APIs, no subscriptions, no internet required after downloading models, and zero voice data ever leaves your phone.
+## Listen to a Chinese book right away
 
-VoiceRead runs on ARM64 Android phones. Prepare a book once to save speaker labels, then choose voices for playback or cache a chapter in advance.
+1. Choose **Library → Import book** and open a local EPUB or TXT file. Press play. Android 1.0.0-alpha9 includes Mili-TTS v0.2.0 and works offline from the first launch, without a recording or model download.
+2. **Linxi narrates, Suqing reads female roles and Luchuan reads male roles.** Edit individual assignments in **Cast**. In the reader, open the settings at the bottom right and choose **Per character** or a fixed voice. Switching voices restarts the current line.
+3. Tap **Cache chapter** to prepare audio in advance. To replay a passage, tap a line and choose **Play from here**.
+
+**Upgrading from the public alpha8 APK** keeps the app data and your previous engine choice if available. To try Mili, go to **Models → Speech** and tap **Use** on Mili-TTS. Dual-voice MeloTTS packs and Qwen3-TTS voice cloning remain available. Local builds and Actions artifacts may use different signing keys. Back up your data before uninstalling any build.
+
+**The bundled voices speak Mandarin.** The three Q8 voices and shared pronunciation and phrasing model total 16.34 MiB. They are extracted to private app storage on first use. For other reading languages, switch to Qwen3-TTS.
 
 **Android interface language** follows the system language list. VoiceRead supports English, Simplified and Traditional Chinese, Japanese, Korean, and Spanish, with English as the fallback. On Android 13 and later, you can also choose an app language in system settings. The app uses system fonts. Changing the interface language preserves book text, character names, custom voice names, and the reading language.
 
@@ -55,35 +61,36 @@ VoiceRead runs on ARM64 Android phones. Prepare a book once to save speaker labe
 
 | Models tab | Options | When used |
 |---|---|---|
-| Speech | Import a MeloTTS pack or use Qwen3-TTS 1.7B with recordings | Speech synthesis and chapter caching |
+| Speech | Use the three bundled Mili-TTS voices, import a dual-voice MeloTTS pack or use Qwen3-TTS 1.7B with recordings | Speech synthesis and chapter caching |
 | AI director | Qwen3 1.7B (recommended, 1.11 GB), 4B (detailed, 2.50 GB), or 0.6B (light, 397 MB) | Assign dialogue to speakers before listening. Pick one model. |
 | Recordings | pyannote, 3D-Speaker, UVR, GTCRN, Silero VAD, SenseVoice | Identify speakers, reduce background music and noise, select clips and transcribe speech |
 
 In **Cast → AI director**, choose a method and select **Analyze book**. Local rules identify characters on import. The director uses context to choose among those characters. Keep the app open for long books. After interruption, select the same model to resume from the last completed chapter. The first native build downloads and verifies a pinned version of llama.cpp.
 
-### 2. Local Chapter Audio Cache & One-Tap "Cache Chapter"
-- Every played sentence is automatically cached atomically as 24 kHz mono PCM WAV under app-private storage (600 MB LRU cap, isolated by book, chapter, engine tier, assigned voice, and language).
-- **Cache HIT**: Plays in **< 3 ms** with **0% TTS CPU** and zero inference RAM — instant seeking and zero battery drain.
-- **One-Tap "Cache Chapter"**: Background pre-synthesis pill directly on the Reader bar lets you pre-render an entire chapter (with live progress and pause/resume preservation) for completely effortless offline listening — even with the 1.7B Flagship model.
+### 2. Chapter audio cache
 
-### 3. Multi-Process Zero-Residue Memory Architecture
+VoiceRead stores each line as a mono PCM WAV at the engine’s native sample rate, 24 kHz for Mili and 44.1 kHz for the dual-voice pack. Book, chapter, text, engine version, voice, speed and reading language identify each entry. Only missing audio is synthesized. Stopping a cache job keeps the completed lines. The cache evicts the least recently used files when it exceeds 600 MiB.
+
+**Device test** · On a realme GT 2 with Android 14, a 19-line Chinese chapter produced 75.51 seconds of Mili audio and 12 automatic voice changes. After a cold app restart, all 19 lines played from cache. Generating the chapter at 1.5× produced 50.01 seconds of audio. These figures cover one short chapter.
+
+### 3. Process and memory management
 Voice processing and speech synthesis use separate processes. The director runs on a worker thread in the main process and releases its model when analysis ends or pauses.
 
 ```mermaid
 flowchart TD
     UI[":main Process (~85 MB)<br/>Jetpack Compose Bookshelf · Studio · Reader<br/>Room DB · AudioTrack · ChapterAudioCache"]
     PURIFY[":purify Process (Ephemeral)<br/>MediaExtractor · GTCRN Denoise · Silero VAD<br/>Optional SenseVoice ASR → killProcess() = 0 MB"]
-    TTS[":tts Process (mediaPlayback FGS)<br/>MeloTTS or Qwen3-TTS<br/>Perf-core pinned · Auto-kills after 60s idle → 0 MB"]
+    TTS[":tts Process (mediaPlayback FGS)<br/>Mili-TTS, MeloTTS or Qwen3-TTS<br/>Perf-core pinned · Auto-kills after 60s idle → 0 MB"]
 
     UI -- "Extract voices" --> SPEAKERS[":speakers Process<br/>Full audio scan · Speaker matching · Optional UVR"]
     UI -- "Voice capture / import" --> PURIFY
-    UI -- "AIDL streaming PCM (24 kHz)" --> TTS
-    UI -- "Cache HIT (< 3 ms, 0% TTS CPU)" --> CACHE[(files/audio_cache/<br/>600 MB LRU WAV)]
+    UI -- "AIDL streaming PCM" --> TTS
+    UI -- "Read cached audio" --> CACHE[(files/audio_cache/<br/>600 MiB LRU WAV)]
 ```
 
 - **3-Section Voice Library & Instant Switching**:
-  - **Voice Studio** clearly separates **Built-in Fine-Tuned Offline Voices (SID 0 / SID 1, 0 ms switch)**, **Locally Recorded Voices (Internal / Mic)**, and **Locally Imported Voices**.
-  - **Reader Quick Voice Switcher**: Switch live between *Per-Character Cast Mode*, *Built-in Voice 0*, and *Built-in Voice 1* directly inside the Reader tune sheet.
+  - **Voice Studio** clearly separates **Built-in voices**, **Locally Recorded Voices (Internal / Mic)**, and **Locally Imported Voices**.
+  - Use the reader’s **voice switcher** to choose per-character casting or one fixed voice. Changes during playback restart the current line.
   - **Casting** uses the selected engine. The dual-voice BERT pack shares two built-in voices across the cast. Qwen uses available recordings and imports. With just one voice, every role sounds the same.
   - For existing books, open **Cast → Scan again** to update the rankings while keeping voice choices and line corrections for recognized characters. **Auto-assign** replaces active voice choices. **Apply and start listening** switches back to per-character playback.
   - Playback uses saved scripts and manual corrections. You can remove the director model after analysis. Unprepared chapters use local rules. Playback never loads the director model.
@@ -140,7 +147,7 @@ voiceread-android/
 ├── core-book-engine/        # Local EPUB & TXT parser + SentenceSplitter
 ├── core-cast-analyzer/      # Character detection, optional llama.cpp director and saved scripts
 ├── core-audio-purify/       # Ephemeral :purify process (MediaExtractor, GTCRN, Silero VAD, SenseVoice)
-├── core-tts-native/         # :tts daemon (MeloTTS + QwenTtsBridge JNI + CMake/NDK)
+├── core-tts-native/         # :tts daemon (Mili-TTS + MeloTTS + QwenTtsBridge JNI + CMake/NDK)
 ├── third-party-sherpa/      # Gradle wrapper module for sherpa-onnx Android AAR
 └── third_party/qwentts.cpp/ # Customized qwentts.cpp + ggml with ARM64 Android optimizations (MIT)
 ```
@@ -153,6 +160,8 @@ voiceread-android/
 - **JDK 17**
 - **Android SDK** (compileSdk `35`, minSdk `29`)
 - **Android NDK `27.2.12479018`** & **CMake `3.22.1`**
+
+The first build fetches and verifies 16.34 MiB of Mili weights. All four files ship inside the APK. See the [Mili build and runtime notes](core-tts-native/mili/README.md).
 
 ### Build Commands
 ```bash
@@ -178,10 +187,11 @@ The built APK will be output to:
 VoiceRead's own application code is released under the **MIT License** ([LICENSE](LICENSE)).
 
 This project builds upon outstanding open-source work:
+- **[Mili-TTS v0.2.0](https://huggingface.co/kevinzhow/mili-tts/tree/v0.2.0)** and **[chibi_tts_flutter](https://github.com/kevinzhow/chibi_tts_flutter)** — Apache-2.0
 - **[llama.cpp](https://github.com/ggml-org/llama.cpp)** — MIT License
 - **[qwentts.cpp](https://github.com/Serveurperso/qwentts.cpp)** & **[ggml](https://github.com/ggml-org/ggml)** — MIT License
 - **[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)** — Apache-2.0 License
 - **[ONNX Runtime](https://github.com/microsoft/onnxruntime)** — MIT License
 - **[OpenVoice V2](https://github.com/myshell-ai/OpenVoice)** & **[voiceclonnx/openvoice-v2](https://huggingface.co/voiceclonnx/openvoice-v2)** — MIT License
 
-> **Note on On-Demand Downloaded Models**: Voice models are **not bundled** in this repository and can be downloaded on demand or imported locally. Each model remains subject to its respective upstream license (e.g., Qwen3-TTS: Apache-2.0; OpenVoice V2: MIT; DataBaker Chinese dataset used by `matcha-icefall-zh-baker`: non-commercial use). Please respect all model licenses and voice consent laws in your jurisdiction.
+> **Note on On-Demand Downloaded Models**: The Android APK bundles Mili. The other speech models can be downloaded on demand or imported locally. Each model remains subject to its respective upstream license (e.g., Qwen3-TTS: Apache-2.0; OpenVoice V2: MIT; DataBaker Chinese dataset used by `matcha-icefall-zh-baker`: non-commercial use). Please respect all model licenses and voice consent laws in your jurisdiction.

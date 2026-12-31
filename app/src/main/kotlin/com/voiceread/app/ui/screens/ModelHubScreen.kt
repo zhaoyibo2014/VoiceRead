@@ -55,9 +55,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voiceread.app.R
+import com.voiceread.app.service.ModelDownloadManager
 import com.voiceread.app.service.ModelPackCategory
 import com.voiceread.app.service.ModelPackUiState
 import com.voiceread.app.ui.theme.LocalVoiceReadColors
+
+// Upstream size labels use ASCII decimals and may include an approximate prefix.
+internal fun String.localizedSize(locale: java.util.Locale): String =
+    replace('.', java.text.DecimalFormatSymbols.getInstance(locale).decimalSeparator)
+
+@Composable
+internal fun ModelPackUiState.displaySizeLabel(): String = sizeLabel.localizedSize(LocalConfiguration.current.locales[0])
 
 internal enum class ModelGroup(val title: Int, val hint: Int) {
     SPEECH(R.string.speech_section, R.string.speech_hint),
@@ -321,6 +329,7 @@ private fun ModelPackCard(
                         ) {
                             Text(
                                 text = stringResource(when {
+                                    pack.id == ModelDownloadManager.PACK_TTS_MILI -> R.string.built_in
                                     recommended -> R.string.director_recommended
                                     pack.isRequired -> R.string.core
                                     else -> R.string.optional
@@ -351,7 +360,7 @@ private fun ModelPackCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = stringResource(R.string.downloading, (pack.progress * 100).toInt(), pack.sizeLabel),
+                    text = stringResource(R.string.downloading, (pack.progress * 100).toInt(), pack.displaySizeLabel()),
                     color = colors.accent,
                     fontSize = 11.5.sp
                 )
@@ -362,7 +371,7 @@ private fun ModelPackCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = pack.error ?: if (pack.isLocalImportOnly) "ZIP" else stringResource(R.string.pack_size, pack.sizeLabel),
+                        text = pack.error ?: if (pack.isLocalImportOnly) "ZIP" else stringResource(R.string.pack_size, pack.displaySizeLabel()),
                         color = if (pack.error != null) Color(0xFFDC2626) else colors.textSecondary,
                         fontSize = 12.sp,
                         modifier = Modifier.weight(1f)
@@ -394,7 +403,7 @@ private fun ModelPackCard(
                                 Spacer(Modifier.width(4.dp))
                                 Text(stringResource(R.string.ready_offline), color = Color(0xFF10B981), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                             }
-                            IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                            if (pack.id != ModelDownloadManager.PACK_TTS_MILI) IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
                                 Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.delete_model), tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                             }
                         }

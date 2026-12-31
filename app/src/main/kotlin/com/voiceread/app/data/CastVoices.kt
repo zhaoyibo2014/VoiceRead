@@ -11,6 +11,9 @@ internal fun List<BookCharacterEntity>.withPlayableVoices(
     voices: List<VoiceProfileEntity>,
     topX: Int
 ): List<BookCharacterEntity> {
+    if (voices.firstOrNull()?.id == com.voiceread.tts.MiliVoice.LINXI.id) {
+        return map { it.copy(assignedVoiceId = it.miliVoice(keepManual = true).id) }
+    }
     val saved = associate { it.characterId to it.assignedVoiceId }
     val assigned = AutoCastMatcher.autoAssignVoices(
         map { it.toDomain() }, topX, voices.map { it.toSlotInfo() }, saved

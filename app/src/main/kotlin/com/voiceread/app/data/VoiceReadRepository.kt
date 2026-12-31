@@ -48,6 +48,7 @@ class VoiceReadRepository(
     ) { voices, _, _ -> playableVoices(voices) }.flowOn(Dispatchers.IO)
 
     private fun playableVoices(voices: List<VoiceProfileEntity>): List<VoiceProfileEntity> = when {
+        models.resolveEffectiveTtsEngineId() == ModelDownloadManager.PACK_TTS_MILI -> miliVoices(context)
         models.resolveEffectiveTtsEngineId() == ModelDownloadManager.PACK_TTS_17B_HQ ->
             voices.filter { !it.isBuiltIn && it.sourceType != "BUILTIN" && File(it.cleanWavPath).isFile }
         models.isBertCustomVitsReady() -> TtsPlaybackController.builtInBertVoices(context)
@@ -226,8 +227,10 @@ class VoiceReadRepository(
         val voices = playableVoices(db.voiceProfileDao().getAll()).map { it.toSlotInfo() }
         db.withTransaction {
             val book = db.bookDao().getById(bookId) ?: return@withTransaction
-            val chars = db.bookDao().getCharacters(bookId).map { it.toDomain() }
-            val autoMap = AutoCastMatcher.autoAssignVoices(chars, book.castTopX, voices)
+            val rows = db.bookDao().getCharacters(bookId)
+            val autoMap = if (models.resolveEffectiveTtsEngineId() == ModelDownloadManager.PACK_TTS_MILI) {
+                rows.associate { it.characterId to it.miliVoice(keepManual = false).id }
+            } else AutoCastMatcher.autoAssignVoices(rows.map { it.toDomain() }, book.castTopX, voices)
             for ((charId, voiceId) in autoMap) db.bookDao().assignVoice(bookId, charId, voiceId)
         }
     }

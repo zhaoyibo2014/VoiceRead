@@ -16,8 +16,8 @@ android {
         targetSdk = 35
         // Keep dependency translations from selecting a language the reader does not support.
         resourceConfigurations += listOf("en", "zh", "b+zh+Hant", "ja", "ko", "es")
-        versionCode = 8
-        versionName = "1.0.0-alpha8"
+        versionCode = 9
+        versionName = "1.0.0-alpha9"
         externalNativeBuild {
             cmake {
                 targets += "voiceread_director"

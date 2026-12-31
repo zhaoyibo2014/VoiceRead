@@ -56,7 +56,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -65,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voiceread.app.R
+import com.voiceread.tts.MiliVoice
 import com.voiceread.app.data.BookCharacterEntity
 import com.voiceread.app.data.BookEntity
 import com.voiceread.app.data.VoiceProfileEntity
@@ -193,6 +193,7 @@ fun CastMappingScreen(
                             voices.isEmpty() -> if (usesRecordings) R.string.record_first else R.string.setup_engine
                             voices.size == 1 -> R.string.one_voice_only
                             usesRecordings -> R.string.cast_recordings
+                            voices.any { MiliVoice.fromId(it.id) != null } -> R.string.mili_hint
                             else -> R.string.cast_dual
                         }
                         Text(stringResource(hint), color = colors.textSecondary, fontSize = 12.sp)
@@ -691,7 +692,8 @@ private fun VoicePickerBottomSheetContent(
                                     "MALE" -> stringResource(R.string.male_voice)
                                     else -> stringResource(R.string.narrator_neutral)
                                 }
-                                val sub = if (isBuiltInVoice) stringResource(R.string.builtin_details, g) else "$g · ${String.format(LocalConfiguration.current.locales[0], "%.1fs", v.durationSec)}"
+                                val sub = if (MiliVoice.fromId(v.id) != null) stringResource(R.string.mili_details, g)
+                                else if (isBuiltInVoice) stringResource(R.string.builtin_details, g) else stringResource(R.string.voice_duration, v.durationSec, g)
                                 Text(sub, color = colors.textSecondary, fontSize = 11.5.sp)
                             }
                             if (selected) {

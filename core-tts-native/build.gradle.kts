@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")
@@ -62,3 +65,38 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
 }
+
+// The four immutable weights are build inputs. Keep them out of git and ship them
+// inside the APK so a first launch never needs a network connection.
+val miliAssets = layout.buildDirectory.dir("generated/miliAssets")
+val prepareMili by tasks.registering {
+    val manifest = file("mili/models.sha256")
+    inputs.file(manifest)
+    outputs.dir(miliAssets)
+    val offline = gradle.startParameter.isOffline
+    doLast {
+        val root = miliAssets.get().dir("mili").asFile.apply { mkdirs() }
+        fun File.digest() = MessageDigest.getInstance("SHA-256").digest(readBytes())
+            .joinToString("") { "%02x".format(it) }
+        manifest.readLines().forEach { line ->
+            val (sha, name) = line.split("  ")
+            val target = root.resolve(name)
+            if (target.isFile && target.digest() == sha) return@forEach
+            check(!offline) { "Missing Mili asset $name. Run :core-tts-native:prepareMili online first." }
+            val dir = if ("-yomi-" in name) "mili-yomi-zh" else "mili-tts-zh"
+            val url = URI("https://huggingface.co/kevinzhow/mili-tts/resolve/v0.2.0/$dir/$name").toURL()
+            val tmp = File.createTempFile("mili", ".part", root.parentFile)
+            try {
+                url.openConnection().apply { connectTimeout = 30000; readTimeout = 90000 }
+                    .getInputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                check(tmp.digest() == sha) { "SHA-256 mismatch for $name" }
+                tmp.copyTo(target, overwrite = true)
+            } finally {
+                tmp.delete()
+            }
+        }
+        manifest.copyTo(root.resolve("models.sha256"), overwrite = true)
+    }
+}
+android.sourceSets["main"].assets.srcDir(miliAssets)
+tasks.named("preBuild") { dependsOn(prepareMili) }

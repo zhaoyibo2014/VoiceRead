@@ -101,6 +101,7 @@ import com.voiceread.app.data.BookCharacterEntity
 import com.voiceread.app.data.BookEntity
 import com.voiceread.app.data.VoiceProfileEntity
 import com.voiceread.app.data.withPlayableVoices
+import com.voiceread.app.data.miliVoices
 import com.voiceread.app.service.FloatingRecorderService
 import com.voiceread.app.service.ModelDownloadManager
 import com.voiceread.app.service.TtsPlaybackController
@@ -967,7 +968,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onChangeCustomVoiceMode = { mode ->
                                 appInstance.playbackController.setCustomVoiceMode(mode)
-                                val label = when (mode) {
+                                val label = if (activeTtsEngineId == ModelDownloadManager.PACK_TTS_MILI) {
+                                    playable.getOrNull(mode)?.customName ?: getString(R.string.cast_per_character)
+                                } else when (mode) {
                                     0 -> getString(R.string.builtin_clear)
                                     1 -> getString(R.string.builtin_gentle)
                                     else -> getString(R.string.cast_per_character)
@@ -1125,7 +1128,7 @@ class MainActivity : ComponentActivity() {
                         )
                         MainTab.STUDIO -> VoiceStudioScreen(
                             voices = voices,
-                            builtInVoices = if (appInstance.modelManager.isBertCustomVitsReady()) {
+                            builtInVoices = miliVoices(this@MainActivity) + if (appInstance.modelManager.isBertCustomVitsReady()) {
                                 TtsPlaybackController.builtInBertVoices(this@MainActivity)
                             } else emptyList(),
                             recorderState = recorderState,
@@ -1256,7 +1259,7 @@ class MainActivity : ComponentActivity() {
             activeTtsEngineId,
             playbackState.languageOverride,
             playbackState.playbackSpeed,
-            playbackState.customVoiceMode,
+            playbackState.voiceMode(activeTtsEngineId),
             audioCacheRevision
         ) {
             val b = book ?: return@LaunchedEffect
@@ -1320,7 +1323,7 @@ class MainActivity : ComponentActivity() {
 
         ReaderScreen(
             book = currentBook,
-            hasDualVoices = voices.count { it.isBuiltIn } > 1,
+            presetVoices = voices.filter { it.isBuiltIn }.map { it.customName },
             chapters = chapters,
             currentChapterIndex = activeChapterIdx,
             scriptLines = scriptLines,

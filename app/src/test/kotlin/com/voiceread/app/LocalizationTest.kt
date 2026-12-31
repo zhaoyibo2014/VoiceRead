@@ -3,11 +3,13 @@ package com.voiceread.app
 import com.voiceread.app.data.BookChapterEntity
 import com.voiceread.app.data.BookCharacterEntity
 import com.voiceread.app.data.localized
+import com.voiceread.app.ui.screens.localizedSize
 import com.voiceread.book.CoreText
 import com.voiceread.book.L10n
 import com.voiceread.cast.FastCastScanner
 import com.voiceread.tts.DspPreset
 import java.io.File
+import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -32,7 +34,7 @@ class LocalizationTest {
                 else -> if ('-' in tag) "values-b+${tag.replace('-', '+')}" else "values-$tag"
             }
         }
-        val format = Regex("""%[0-9]+[$](?:[.][0-9]+)?[sdf]|%%""")
+        val format = Regex("""%[0-9]+[$](?:0[0-9]+)?(?:[.][0-9]+)?[sdf]|%%""")
         fun arguments(text: String) = format.findAll(text).map { it.value }.toSet()
 
         for (root in listOf(resources, File("../core-tts-native/src/main/res"))) {
@@ -55,6 +57,30 @@ class LocalizationTest {
                 }
             }
         }
+    }
+
+    @Test fun builtInSpeechFollowsTheInterfaceLanguage() {
+        val voices = mapOf(
+            "values" to listOf("Linxi", "Suqing", "Luchuan"),
+            "values-zh" to listOf("林溪", "苏晴", "陆川"),
+            "values-b+zh+Hant" to listOf("林溪", "蘇晴", "陸川"),
+            "values-ja" to listOf("林溪", "蘇晴", "陸川"),
+            "values-ko" to listOf("린시", "쑤칭", "루촨"),
+            "values-es" to listOf("Linxi", "Suqing", "Luchuan")
+        )
+        val catalogs = voices.keys.associateWith { strings(File("src/main/res/$it")) }
+        for ((folder, names) in voices) {
+            val catalog = catalogs.getValue(folder)
+            val labels = listOf("mili_linxi", "mili_suqing", "mili_luchuan").map { catalog.getValue(it).textContent }
+            assertEquals(folder, names, labels)
+            assertTrue(folder, labels.all { it in catalog.getValue("mili_hint").textContent })
+            assertEquals("01:05 / 15", String.format(Locale.US, catalog.getValue("overlay_time").textContent, 1, 5, 15).take(10))
+        }
+        for (key in listOf("library_empty_hint", "mili_hint", "mili_load_failed", "mili_synthesis_failed")) {
+            assertEquals(key, voices.size, catalogs.values.map { it.getValue(key).textContent }.distinct().size)
+        }
+        assertEquals("16,34 MiB", "16.34 MiB".localizedSize(Locale.forLanguageTag("es-ES")))
+        assertEquals("~1.51 GB", "~1.51 GB".localizedSize(Locale.JAPAN))
     }
 
     @Test fun launcherAndVideoPlatformsUseTheLocalizedBrandNames() {
@@ -84,7 +110,7 @@ class LocalizationTest {
         val title = BookChapterEntity("book", 0, "Chapter 1", 0, 0, "one.xhtml")
         val previous = L10n.resources
         try {
-            for (qualifier in listOf("values", "values-ja", "values-es", "values-zh")) {
+            for (qualifier in listOf("values", "values-ja", "values-es", "values-zh", "values-b+zh+Hant", "values-ko")) {
                 val catalog = strings(File("src/main/res/$qualifier"))
                 L10n.resources = { catalog.getValue(it.name.lowercase()).textContent }
                 val display = narrator.localized()

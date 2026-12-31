@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.StatFs
 import androidx.annotation.StringRes
 import com.voiceread.app.R
+import com.voiceread.tts.MiliVoice
 import com.voiceread.cast.DirectorModel
 import com.voiceread.purify.PurifyPaths
 import com.voiceread.purify.SpeakerModels
@@ -57,18 +58,21 @@ class ModelDownloadManager(private val context: Context) {
     companion object {
         const val PACK_SPEAKERS = "video_speakers"
         const val PACK_VOCALS = "video_vocals"
+        const val PACK_TTS_MILI = "tts_mili"
         const val PACK_TTS_CUSTOM_VITS = "tts_custom_vits"
         const val PACK_TTS_17B_HQ = "tts_qwen3_17b_hq"
         private const val PREFS_NAME = "voiceread_model_prefs"
         private const val KEY_ACTIVE_TTS = "active_tts_engine"
 
         private val ALL_TTS_PACK_IDS = setOf(
+            PACK_TTS_MILI,
             PACK_TTS_CUSTOM_VITS,
             PACK_TTS_17B_HQ
         )
 
         @StringRes
         fun engineNameRes(packId: String): Int = when (packId) {
+            PACK_TTS_MILI -> R.string.engine_mili
             PACK_TTS_CUSTOM_VITS -> R.string.engine_custom
             PACK_TTS_17B_HQ -> R.string.engine_flagship
             else -> R.string.engine_offline
@@ -76,6 +80,7 @@ class ModelDownloadManager(private val context: Context) {
 
         @StringRes
         fun engineShortNameRes(packId: String): Int = when (packId) {
+            PACK_TTS_MILI -> R.string.engine_mili
             PACK_TTS_CUSTOM_VITS -> R.string.short_custom
             PACK_TTS_17B_HQ -> R.string.short_flagship
             else -> R.string.short_local
@@ -158,9 +163,9 @@ class ModelDownloadManager(private val context: Context) {
     val packs: StateFlow<List<ModelPackUiState>> = _packs.asStateFlow()
 
     private val _activeTtsEngineId = MutableStateFlow(
-        prefs.getString(KEY_ACTIVE_TTS, PACK_TTS_CUSTOM_VITS)
+        prefs.getString(KEY_ACTIVE_TTS, PACK_TTS_MILI)
             ?.takeIf { it in ALL_TTS_PACK_IDS }
-            ?: PACK_TTS_CUSTOM_VITS
+            ?: PACK_TTS_MILI
     )
     val activeTtsEngineId: StateFlow<String> = _activeTtsEngineId.asStateFlow()
 
@@ -215,14 +220,16 @@ class ModelDownloadManager(private val context: Context) {
 
     fun resolveEffectiveTtsEngineId(): String {
         val pref = _activeTtsEngineId.value
+        if (pref == PACK_TTS_MILI) return pref
         if (pref == PACK_TTS_CUSTOM_VITS && isCustomVitsReady()) return PACK_TTS_CUSTOM_VITS
         if (pref == PACK_TTS_17B_HQ && is17bReady()) return PACK_TTS_17B_HQ
         if (isCustomVitsReady()) return PACK_TTS_CUSTOM_VITS
         if (is17bReady()) return PACK_TTS_17B_HQ
-        return PACK_TTS_CUSTOM_VITS
+        return PACK_TTS_MILI
     }
 
     fun activeTtsTierTag(): String = when (resolveEffectiveTtsEngineId()) {
+        PACK_TTS_MILI -> "mili"
         PACK_TTS_CUSTOM_VITS -> "custom_vits"
         else -> "17b"
     }
@@ -231,6 +238,7 @@ class ModelDownloadManager(private val context: Context) {
      * 当前引擎权重版本指纹：升级定制 VITS 权重文件后自动变化，彻底避免旧音频缓存污染新音色。
      */
     fun activeModelVersionTag(): String = when (resolveEffectiveTtsEngineId()) {
+        PACK_TTS_MILI -> MiliVoice.VERSION
         PACK_TTS_CUSTOM_VITS -> {
             val dir = customVitsModelDir()
             val bert = File(dir, "bert_zh_int8.onnx")
@@ -271,12 +279,13 @@ class ModelDownloadManager(private val context: Context) {
                 senseVoiceModelFile().pathIfReady(), senseVoiceTokensFile().pathIfReady()))
     }
 
-    fun isTtsCoreReady(): Boolean = isCustomVitsReady() || is17bReady()
+    fun isTtsCoreReady(): Boolean = _packs.value.any { it.id == resolveEffectiveTtsEngineId() && it.isDownloaded }
     fun isDirectorReady(model: DirectorModel): Boolean = directorLlmFile(model).let {
         it.isFile && it.length() == model.size
     }
 
     private fun isPackDownloaded(pack: ModelPackUiState): Boolean {
+        if (pack.id == PACK_TTS_MILI) return true
         if (pack.id == PACK_TTS_CUSTOM_VITS) return isCustomVitsReady()
         if (pack.category == ModelPackCategory.AI_DIRECTOR) {
             return DirectorModel.entries.any { it.id == pack.id && isDirectorReady(it) }
@@ -401,6 +410,7 @@ class ModelDownloadManager(private val context: Context) {
 
     suspend fun downloadPack(packId: String) = withContext(Dispatchers.IO) {
         val pack = _packs.value.firstOrNull { it.id == packId } ?: return@withContext
+        if (packId == PACK_TTS_MILI) return@withContext
         if (pack.isLocalImportOnly || pack.files.any { it.primaryUrl.isBlank() }) {
             refreshStatus()
             if (!isPackDownloaded(pack)) {
@@ -481,7 +491,7 @@ class ModelDownloadManager(private val context: Context) {
 
     fun deletePack(packId: String) {
         val pack = _packs.value.firstOrNull { it.id == packId } ?: return
-        if (pack.isDownloading) return
+        if (pack.isDownloading || packId == PACK_TTS_MILI) return
         if (packId == PACK_TTS_CUSTOM_VITS) {
             runCatching { customVitsModelDir().deleteRecursively() }
         } else {
@@ -589,6 +599,11 @@ class ModelDownloadManager(private val context: Context) {
 
     private fun buildInitialPacks(): List<ModelPackUiState> {
         val list = listOf(
+            ModelPackUiState(
+                id = PACK_TTS_MILI, titleRes = R.string.pack_mili, subtitleRes = R.string.mili_hint,
+                category = ModelPackCategory.TTS_CORE, sizeLabel = "16.34 MiB",
+                isRequired = true, isDownloaded = true, files = emptyList()
+            ),
             ModelPackUiState(
                 id = PACK_TTS_CUSTOM_VITS,
                 titleRes = R.string.pack_custom,

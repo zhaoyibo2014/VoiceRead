@@ -103,7 +103,7 @@ fun ReaderScreen(
     themeMode: ReaderThemeMode,
     chapterCachedCount: Int,
     activeTtsEngineId: String,
-    hasDualVoices: Boolean,
+    presetVoices: List<String>,
     downloadedEngines: List<Pair<String, String>>,
     onBack: () -> Unit,
     onSelectChapter: (Int) -> Unit,
@@ -290,7 +290,7 @@ fun ReaderScreen(
                                                 )
                                             }
                                             Text(
-                                                text = if (line.isDialogue) "“${line.text}”" else line.text,
+                                                text = if (line.isDialogue) stringResource(R.string.dialogue_quote, line.text) else line.text,
                                                 color = colors.textPrimary,
                                                 fontSize = fontSizeSp.sp,
                                                 lineHeight = (fontSizeSp * 1.65f).sp
@@ -619,16 +619,18 @@ fun ReaderScreen(
                         }
                     }
                 }
-                if (hasDualVoices) {
-                    Text(stringResource(R.string.builtin_voices_hint), color = colors.textSecondary, fontSize = 12.sp)
-                    val voiceModes = listOf(
-                        -1 to stringResource(R.string.per_character),
-                        0 to stringResource(R.string.clear_female),
-                        1 to stringResource(R.string.gentle_female)
+                if (presetVoices.size > 1) {
+                    val mili = activeTtsEngineId == ModelDownloadManager.PACK_TTS_MILI
+                    Text(stringResource(if (mili) R.string.mili_hint else R.string.builtin_voices_hint),
+                        color = colors.textSecondary, fontSize = 12.sp)
+                    val labels = if (mili) presetVoices else listOf(
+                        stringResource(R.string.clear_female), stringResource(R.string.gentle_female)
                     )
+                    val voiceModes = listOf(-1 to stringResource(R.string.per_character)) +
+                        labels.mapIndexed { index, name -> index to name }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         voiceModes.forEach { (mode, label) ->
-                            val sel = playback.customVoiceMode == mode
+                            val sel = playback.voiceMode(activeTtsEngineId) == mode
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (sel) colors.accent else colors.surfaceElevated,
@@ -695,26 +697,28 @@ fun ReaderScreen(
                         }
                     }
                 }
-                Text(stringResource(R.string.reading_language), color = colors.textSecondary, fontSize = 12.sp)
-                val langs = listOf("auto" to stringResource(R.string.auto_language)) +
-                    listOf(
-                        "chinese" to "zh", "english" to "en", "italian" to "it", "japanese" to "ja",
-                        "korean" to "ko", "french" to "fr", "german" to "de", "spanish" to "es"
-                    ).map { (code, tag) -> code to Locale.forLanguageTag(tag).getDisplayLanguage(displayLocale) }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(langs) { (code, label) ->
-                        val sel = playback.languageOverride == code
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (sel) colors.accent else colors.surfaceElevated,
-                            modifier = Modifier.clickable { onChangeLangOverride(code) }
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (sel) Color.White else colors.textPrimary,
-                                fontSize = 12.5.sp,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
+                if (activeTtsEngineId == ModelDownloadManager.PACK_TTS_17B_HQ) {
+                    Text(stringResource(R.string.reading_language), color = colors.textSecondary, fontSize = 12.sp)
+                    val langs = listOf("auto" to stringResource(R.string.auto_language)) +
+                        listOf(
+                            "chinese" to "zh", "english" to "en", "italian" to "it", "japanese" to "ja",
+                            "korean" to "ko", "french" to "fr", "german" to "de", "spanish" to "es"
+                        ).map { (code, tag) -> code to Locale.forLanguageTag(tag).getDisplayLanguage(displayLocale) }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(langs) { (code, label) ->
+                            val sel = playback.languageOverride == code
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (sel) colors.accent else colors.surfaceElevated,
+                                modifier = Modifier.clickable { onChangeLangOverride(code) }
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (sel) Color.White else colors.textPrimary,
+                                    fontSize = 12.5.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -733,7 +737,7 @@ fun ReaderScreen(
             ) {
                 Text(stringResource(R.string.change_line_speaker), color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
-                Text("“${line.text}”", color = colors.textSecondary, fontSize = 13.sp, maxLines = 2)
+                Text(stringResource(R.string.dialogue_quote, line.text), color = colors.textSecondary, fontSize = 13.sp, maxLines = 2)
                 Spacer(Modifier.height(12.dp))
                 val choices = characters.filter { it.rankOrder == 0 || it.rankOrder in 1 until book.castTopX || it.rankOrder >= 998 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(260.dp)) {
@@ -857,7 +861,7 @@ private fun TheaterViewBody(
                         )
                     }
                     Text(
-                        text = if (line.isDialogue) "“${line.text}”" else line.text,
+                        text = if (line.isDialogue) stringResource(R.string.dialogue_quote, line.text) else line.text,
                         color = if (active) Color.White else Color.White.copy(alpha = 0.36f),
                         fontSize = if (active) 22.sp else 17.sp,
                         lineHeight = if (active) 34.sp else 27.sp,

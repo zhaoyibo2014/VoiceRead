@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/logo.png" alt="声阅 VoiceRead 图标" width="116" />
   <h1>声阅 · VoiceRead</h1>
-  <p><strong>100% 端侧离线 Android AI 声音克隆有声书 & 多人有声剧阅读器</strong></p>
+  <p><strong>导入中文书即可听 · 离线分角色朗读与声音克隆</strong></p>
   <p>
     <a href="README.md">English</a> &nbsp;|&nbsp;
     <a href="README_ZH.md"><strong>简体中文</strong></a>
@@ -10,24 +10,30 @@
     <a href="https://github.com/zhaoyibo2014/VoiceRead/actions/workflows/build-android.yml"><img src="https://github.com/zhaoyibo2014/VoiceRead/actions/workflows/build-android.yml/badge.svg" alt="Android CI" /></a>
     <a href="https://github.com/zhaoyibo2014/VoiceRead/releases/latest"><img src="https://img.shields.io/github/v/release/zhaoyibo2014/VoiceRead?color=0A6655&style=flat-square" alt="最新版本" /></a>
     <img src="https://img.shields.io/badge/平台-Android%2010%2B%20(ARM64)-0A6655?style=flat-square" alt="Android 10+" />
-    <img src="https://img.shields.io/badge/安装包体积-~20%20MB-0A6655?style=flat-square" alt="APK 体积" />
+    <img src="https://img.shields.io/badge/安装包体积-~39%20MiB-0A6655?style=flat-square" alt="APK 体积" />
     <img src="https://img.shields.io/badge/离线运行-100%25%20本地推理-10B981?style=flat-square" alt="100% 离线" />
     <img src="https://img.shields.io/badge/界面框架-Jetpack%20Compose-4285F4?style=flat-square" alt="Jetpack Compose" />
     <img src="https://img.shields.io/badge/开源协议-MIT-blue?style=flat-square" alt="MIT 协议" />
   </p>
 </div>
 
-**Android ARM64** · [下载 VoiceRead 1.0.0-alpha8 (APK)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha8-windows-1.0.2/VoiceRead-v1.0.0-alpha8-arm64.apk)
+**Android 10+ · ARM64** · [下载 VoiceRead 1.0.0-alpha9 (APK)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.2/VoiceRead-v1.0.0-alpha9-arm64.apk) · [六语快速指南](docs/ANDROID.md#简体中文)
 
-**Windows x64 桌面版** · [下载 VoiceRead 1.0.2 (EXE)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha8-windows-1.0.2/VoiceRead-1.0.2-Windows-x64-Setup.exe) · [使用与编译说明](windows/README.md)
+**Windows x64 桌面版** · [下载 VoiceRead 1.0.2 (EXE)](https://github.com/zhaoyibo2014/VoiceRead/releases/download/release-android-alpha9-windows-1.0.2/VoiceRead-1.0.2-Windows-x64-Setup.exe) · [使用与编译说明](windows/README.md)
 
-Windows 1.0.2 与安卓端共用六种界面语言。启动时跟随 Windows 显示语言，简体中文显示「声阅」，繁体中文显示「聲閱」，其他语言显示 VoiceRead。
+Windows 1.0.2 沿用原安装包，支持与安卓端相同的六种界面语言。启动时跟随 Windows 显示语言，简体中文显示「声阅」，繁体中文显示「聲閱」，其他语言显示 VoiceRead。
 
 ---
 
-**「声阅 / VoiceRead」**是一款专为 Android ARM64 手机打造的 **100% 离线 AI 声音克隆有声书应用**：导入任意本地 **EPUB / TXT** 电子书，用你采集或导入的几秒钟声音样本，即可完全断网生成**多人分角色演播有声剧**——无云端 API、无会员订阅、声音样本永不上传。
+## 导入中文书，马上听
 
-声阅在 ARM64 安卓手机上本地处理电子书。可以先分析全书并保存对白归属，再选择声线实时朗读或缓存章节。
+1. 在「书架 → 导入书籍」选一本 EPUB 或 TXT，打开书后点播放。Android 1.0.0-alpha9 内置 Mili-TTS v0.2.0，首次使用无需联网、录音或下载模型。
+2. 默认由**林溪读旁白、苏晴读女角、陆川读男角**。在「角色配音台」可单独调整。阅读器右下角的设置支持「按角色分声」或固定一种音色。播放时换声会从当前句开头重读。
+3. 点「缓存本章」提前生成音频。回听时点正文里的任意一句，再选「从此句听」。
+
+**从公开版 alpha8 升级**可直接覆盖安装。若已有可用的引擎选择，应用会保留它。要试用新音色，在「模型 → 朗读与配音 → Mili-TTS」点「切换使用」。MeloTTS 双声线包和 Qwen3-TTS 录音克隆仍可用。自行编译或从 Actions 下载的测试包可能使用不同签名，请在卸载前备份数据。
+
+**内置音色使用普通话。** 三份 Q8 音色与共享的多音字、停顿模型共 16.34 MiB，首次使用会解压到应用私有目录。需要其他朗读语种时，可在 Qwen3-TTS 模式下选择。
 
 **Android 界面语言**默认跟随系统，支持简体中文、繁体中文、英语、日语、韩语和西班牙语。系统按偏好顺序选择可用语言，均不匹配时显示英文。Android 13 及以上也可在系统的应用语言设置中单独选择。界面使用系统字体。切换界面语言会保留书籍原文、角色姓名、用户设置的声线名称和朗读语种。
 
@@ -55,16 +61,17 @@ Windows 1.0.2 与安卓端共用六种界面语言。启动时跟随 Windows 显
 
 | 模型页分类 | 可选模型 | 何时使用 |
 |---|---|---|
-| 朗读与配音 | 导入 MeloTTS 声线包，或下载 Qwen3-TTS 1.7B 搭配录音 | 实时合成语音或提前缓存章节 |
+| 朗读与配音 | 内置 Mili-TTS 三声线，另可导入 MeloTTS 双声线包或下载 Qwen3-TTS 1.7B 搭配录音 | 实时合成语音或提前缓存章节 |
 | AI 导演台 | Qwen3 1.7B（推荐，1.11 GB）、4B（精细，2.50 GB）、0.6B（轻量，397 MB） | 按需选一款，在朗读前标记对白说话人 |
 | 录音处理 | pyannote、3D-Speaker、UVR、GTCRN、Silero VAD、SenseVoice | 区分说话人，按需减弱配乐、降噪、选段和转写 |
 
 在「角色配音台 → AI 导演台」选择分析方式，点「分析全书」。导入时先用规则识别角色名单，导演从候选人中判断对白归属。长书建议保持应用在前台。中断后重新选择同一模型可以从已完成的章节继续。第一次构建导演运行库会下载并校验固定版本的 llama.cpp。
 
-### 2. 本地章节 WAV 音频缓存 + 一键「缓存本章」
-- **边听边自动存盘**：每朗读完一句自动以 24kHz 单声道 16-bit WAV 原子落盘（600 MB LRU 自动淘汰上限），缓存键严格隔离「书籍 + 章节 + 引擎档位 + 角色声线 + 文本语种」，切引擎或换配音绝不串音。
-- **命中缓存毫秒秒播**：再次回听或跳转已缓存句子时，**< 3 ms** 直读播放，**0% TTS 推理 CPU、0 推理内存占用**，真正零发热省电畅听。
-- **阅读器一键「缓存本章」**：播控栏内置「缓存本章」胶囊按钮，支持后台预合成整章音频、实时显示进度、随时停止且已合成句子完整保留；即使是 **1.7B 旗舰剧场模型**，提前缓存本章也能像传统读书 App 一样零卡顿畅听。
+### 2. 章节音频缓存
+
+应用按句保存单声道 PCM WAV，保留引擎的原生采样率。Mili 为 24 kHz，原双声线包为 44.1 kHz。缓存按书籍、章节、文本、引擎版本、音色、语速和朗读语种区分。切换后只补齐缺少的音频。停止预缓存会保留已完成的句子。缓存上限为 600 MiB，超出后优先清理最久未用的文件。
+
+**真机记录** · 真我 GT 2，Android 14，测试短篇《末班船》共 19 段。Mili 首播产生 75.51 秒音频，自动切声 12 次，重启应用后复播 19 段全部命中缓存。1.5 倍速重新合成的音频长 50.01 秒。以上数据来自单章测试。
 
 ### 3. 多进程内存管理
 录音处理和语音合成使用独立进程。导演分析在主进程的工作线程上运行，暂停或完成后释放模型。
@@ -73,17 +80,17 @@ Windows 1.0.2 与安卓端共用六种界面语言。启动时跟随 Windows 显
 flowchart TD
     UI[":main 主阅读器进程 (~85 MB)<br/>Jetpack Compose 书架 · 声线工坊 · 双态阅读器<br/>Room 数据库 · AudioTrack · 章节 WAV 缓存"]
     PURIFY[":purify 声线净化进程（用完即毁）<br/>MediaExtractor · GTCRN 降噪 · Silero VAD<br/>可选 SenseVoice 字幕识别 → killProcess() = 0 MB"]
-    TTS[":tts 离线朗读进程（mediaPlayback 前台服务）<br/>MeloTTS 或 Qwen3-TTS<br/>大中性能核亲和绑定 · 暂停 60s 自动销毁 → 0 MB"]
+    TTS[":tts 离线朗读进程（mediaPlayback 前台服务）<br/>Mili-TTS、MeloTTS 或 Qwen3-TTS<br/>大中性能核亲和绑定 · 暂停 60s 自动销毁 → 0 MB"]
 
     UI -- "多人声线提取" --> SPEAKERS[":speakers 多人声线处理进程<br/>完整音轨分段 · 跨段匹配 · 可选 UVR"]
     UI -- "声线采集 / 导入净化" --> PURIFY
-    UI -- "AIDL 流式 24kHz PCM" --> TTS
-    UI -- "缓存命中 (< 3 ms, 0% TTS 耗电)" --> CACHE[(files/audio_cache/<br/>600 MB LRU 音频缓存)]
+    UI -- "AIDL 流式 PCM" --> TTS
+    UI -- "读取已缓存音频" --> CACHE[(files/audio_cache/<br/>600 MiB LRU 音频缓存)]
 ```
 
 - **三分区声线管理与阅读器实时切声**：
-  - **声线工坊**清晰区分 **预置离线精调原声（SID 0 / SID 1 · 0ms 瞬切）**、**本地录制声线（内录/麦克风）**、**本地上传/导入声线**；
-  - **阅读器一键切声**：调音抽屉支持实时切换「按角色分声 / 预置原声 0 / 预置原声 1」，播放中热切换即刻生效；
+  - **声线工坊**清晰区分 **内置音色**、**本地录制声线（内录/麦克风）**、**本地上传/导入声线**；
+  - **阅读器一键切声**：在调音抽屉中切换「按角色分声」和当前引擎的固定音色，播放中切换会从当前句重读。
   - **角色配音**跟随当前引擎。双声线 BERT 包由各角色共用两条内置声线，Qwen 使用可用的录音或导入声线。只有一条声线时，所有角色的声音都相同。
   - 已导入的书可在「角色配音台」点「重新识别」，更新角色排名并保留同名角色的声线和逐句修正。「智能配声」会重新分配当前角色的声线。应用并开始听书时会切回按角色分声。
   - 听书优先使用已保存的剧本和手动修正。删除导演模型仍可播放已完成的剧本。未预分析的章节沿用本地规则，播放时不会启动导演模型。
@@ -138,7 +145,7 @@ voiceread-android/
 ├── core-book-engine/        # 本地 EPUB / TXT 书籍解析与智能断句（SentenceSplitter）
 ├── core-cast-analyzer/      # 角色识别、可选的 llama.cpp 导演和本地剧本
 ├── core-audio-purify/       # 独立 :purify 进程（MediaExtractor、GTCRN、Silero VAD、SenseVoice）
-├── core-tts-native/         # 独立 :tts 进程（MeloTTS + QwenTtsBridge JNI + CMake/NDK）
+├── core-tts-native/         # 独立 :tts 进程（Mili-TTS + MeloTTS + QwenTtsBridge JNI + CMake/NDK）
 ├── third-party-sherpa/      # sherpa-onnx Android AAR 封装模块
 └── third_party/qwentts.cpp/ # 含 Android ARM64 深度优化的 qwentts.cpp + ggml 源码（MIT）
 ```
@@ -151,6 +158,8 @@ voiceread-android/
 - **JDK 17**
 - **Android SDK**（compileSdk `35`，minSdk `29`）
 - **Android NDK `27.2.12479018`** 与 **CMake `3.22.1`**
+
+首次构建会下载并校验 16.34 MiB 的 Mili 权重，四个文件随 APK 分发。手机端无需下载。详见 [Mili 构建和运行库说明](core-tts-native/mili/README.md)。
 
 ### 编译步骤
 ```bash
@@ -174,10 +183,11 @@ cd VoiceRead
 本项目自有应用源码采用 **MIT 开源协议**（见 [LICENSE](LICENSE)）。
 
 特别鸣谢以下优秀开源项目：
+- **[Mili-TTS v0.2.0](https://huggingface.co/kevinzhow/mili-tts/tree/v0.2.0)** 和 **[chibi_tts_flutter](https://github.com/kevinzhow/chibi_tts_flutter)** — Apache-2.0
 - **[llama.cpp](https://github.com/ggml-org/llama.cpp)** — MIT License
 - **[qwentts.cpp](https://github.com/Serveurperso/qwentts.cpp)** & **[ggml](https://github.com/ggml-org/ggml)** — MIT License
 - **[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)** — Apache-2.0 License
 - **[ONNX Runtime](https://github.com/microsoft/onnxruntime)** — MIT License
 - **[OpenVoice V2](https://github.com/myshell-ai/OpenVoice)** & **[voiceclonnx/openvoice-v2](https://huggingface.co/voiceclonnx/openvoice-v2)** — MIT License
 
-> **关于按需下载的第三方模型**：本仓库不包含任何模型权重文件，模型由用户按需下载或从本地导入。各模型权重遵循其各自的上游许可协议（例如 Qwen3-TTS 为 Apache-2.0、OpenVoice V2 为 MIT、`matcha-icefall-zh-baker` 所用 DataBaker 数据集限非商业用途）。请遵守当地法律法规，仅在合法授权范围内进行声音克隆与使用。
+> **关于按需下载的第三方模型**：Mili 随 Android 安装包提供，其他朗读模型可按需下载或从本地导入。各模型权重遵循其各自的上游许可协议（例如 Qwen3-TTS 为 Apache-2.0、OpenVoice V2 为 MIT、`matcha-icefall-zh-baker` 所用 DataBaker 数据集限非商业用途）。请遵守当地法律法规，仅在合法授权范围内进行声音克隆与使用。

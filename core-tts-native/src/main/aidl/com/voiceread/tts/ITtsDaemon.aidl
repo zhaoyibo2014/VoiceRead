@@ -49,4 +49,5 @@ interface ITtsDaemon {
     void cancelCurrent();
     void releaseAndKill();
     String getLastError();
+    boolean ensureMiliLoaded();
 }

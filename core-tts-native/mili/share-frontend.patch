@@ -1,0 +1,78 @@
+--- a/rust/src/engine.rs
++++ b/rust/src/engine.rs
+@@ -1,3 +1,5 @@
++// Modified by VoiceRead: share the Mandarin dictionary and yomi across voice handles.
++use std::sync::{Arc, Mutex, Weak};
+ use std::alloc::{Layout, alloc, dealloc};
+ use std::fs;
+ use std::mem::ManuallyDrop;
+@@ -274,8 +276,8 @@
+     yomi: ManuallyDrop<Option<YomiModel<'static>>>,
+     words: Words,
+     frontend: Frontend,
+-    zh_frontend: Option<zh_frontend::ZhFrontend>,
+-    mili_yomi_zh: Option<zh_frontend::MiliYomiZh>,
++    zh_frontend: Option<Arc<zh_frontend::ZhFrontend>>,
++    mili_yomi_zh: Option<Arc<zh_frontend::MiliYomiZh>>,
+     tts_bytes: ManuallyDrop<AlignedBytes>,
+     yomi_bytes: ManuallyDrop<Option<AlignedBytes>>,
+ }
+@@ -396,22 +398,37 @@
+         )
+         .map_err(EngineError::io)?;
+-
++
+-        let mili_yomi_zh = match mili_yomi_zh_gguf_path {
+-            Some(path) => Some(zh_frontend::MiliYomiZh::from_file(path).map_err(|e| {
+-                EngineError::io(format!(
+-                    "failed to load mili-yomi-zh model {}: {e}",
+-                    path.display()
+-                ))
+-            })?),
+-            None => None,
++        // VoiceRead uses immutable, versioned paths. Weak references do not keep
++        // the frontend alive after the last voice has been released.
++        type YomiSlot = Option<(std::path::PathBuf, Weak<zh_frontend::MiliYomiZh>)>;
++        static YOMI: Mutex<YomiSlot> = Mutex::new(None);
++        static FRONTEND: Mutex<Weak<zh_frontend::ZhFrontend>> = Mutex::new(Weak::new());
++        let mili_yomi_zh = if let Some(path) = mili_yomi_zh_gguf_path {
++            let mut slot = YOMI.lock().unwrap_or_else(|e| e.into_inner());
++            let saved = slot.as_ref().filter(|(p, _)| p == path).and_then(|(_, w)| w.upgrade());
++            if let Some(yomi) = saved {
++                Some(yomi)
++            } else {
++                let yomi = Arc::new(zh_frontend::MiliYomiZh::from_file(path).map_err(EngineError::io)?);
++                *slot = Some((path.to_owned(), Arc::downgrade(&yomi)));
++                Some(yomi)
++            }
++        } else {
++            None
+         };
++        let mut slot = FRONTEND.lock().unwrap_or_else(|e| e.into_inner());
++        let zh = slot.upgrade().unwrap_or_else(|| {
++            let frontend = Arc::new(zh_frontend::ZhFrontend::new());
++            *slot = Arc::downgrade(&frontend);
++            frontend
++        });
+-
++
+         Ok(Self {
+             tts: ManuallyDrop::new(tts),
+             yomi: ManuallyDrop::new(None),
+             words: Words::default(),
+             frontend,
+-            zh_frontend: Some(zh_frontend::ZhFrontend::new()),
++            zh_frontend: Some(zh),
+             mili_yomi_zh,
+             tts_bytes: ManuallyDrop::new(tts_bytes),
+             yomi_bytes: ManuallyDrop::new(None),
+@@ -462,7 +479,7 @@
+     }
+-
++
+     fn require_zh_frontend(&self) -> Result<&zh_frontend::ZhFrontend, EngineError> {
+-        self.zh_frontend.as_ref().ok_or_else(|| {
++        self.zh_frontend.as_deref().ok_or_else(|| {
+             EngineError::invalid_arg(
+                 "Mandarin frontend is not loaded; create the engine with from_mandarin_paths",
+             )

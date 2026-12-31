@@ -38,7 +38,7 @@ class TtsDaemonService : Service() {
         private const val IDLE_AUTO_KILL_MS = 60_000L
     }
 
-    private enum class EngineMode { NONE, QWEN, FAST_CLONE, CUSTOM_VITS }
+    private enum class EngineMode { NONE, QWEN, FAST_CLONE, CUSTOM_VITS, MILI }
 
     private val worker = Executors.newSingleThreadExecutor { r ->
         Thread({
@@ -58,16 +58,20 @@ class TtsDaemonService : Service() {
     @Volatile private var fastEngine: FastCloneTtsEngine? = null
     @Volatile private var customVitsEngine: CustomVitsBackend? = null
 
+    @Volatile private var mili: MiliTtsEngine? = null
+    @Volatile private var miliError = ""
+    private val cancelEpoch = AtomicLong()
+
     private val idleKillRunnable = Runnable {
         releaseInternalAndKill()
     }
 
     private fun resetIdleTimer() {
         mainHandler.removeCallbacks(idleKillRunnable)
-        mainHandler.postDelayed(idleKillRunnable, IDLE_AUTO_KILL_MS)
+        if (foregroundTitle == null) mainHandler.postDelayed(idleKillRunnable, IDLE_AUTO_KILL_MS)
     }
 
-    private var foregroundTitle: String? = null
+    @Volatile private var foregroundTitle: String? = null
     private var caching = false
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -130,7 +134,35 @@ class TtsDaemonService : Service() {
         loadedCodec = ""
     }
 
+    private fun releaseEnginesLocked() {
+        engineMode = EngineMode.NONE
+        mili?.close()
+        mili = null
+        miliError = ""
+        releaseCustomVitsEngineLocked()
+        releaseFastEngineLocked()
+        releaseQwenLocked()
+    }
+
     private val binder = object : ITtsDaemon.Stub() {
+        override fun ensureMiliLoaded(): Boolean = synchronized(engineLock) {
+            mainHandler.removeCallbacks(idleKillRunnable)
+            try {
+                if (engineMode != EngineMode.MILI) {
+                    releaseEnginesLocked()
+                    mili = MiliTtsEngine.load(this@TtsDaemonService)
+                    engineMode = EngineMode.MILI
+                }
+                true
+            } catch (t: Throwable) {
+                miliError = getString(R.string.tts_model_not_loaded)
+                android.util.Log.e("VoiceReadMili", "Cannot load bundled voices", t)
+                false
+            } finally {
+                resetIdleTimer()
+            }
+        }
+
         override fun ensureModelLoaded(talkerGgufPath: String, codecGgufPath: String): Boolean {
             mainHandler.removeCallbacks(idleKillRunnable)
             synchronized(engineLock) {
@@ -142,9 +174,7 @@ class TtsDaemonService : Service() {
                     resetIdleTimer()
                     return true
                 }
-                releaseFastEngineLocked()
-                releaseCustomVitsEngineLocked()
-                releaseQwenLocked()
+                releaseEnginesLocked()
 
                 runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
                 val h = QwenTtsBridge.nativeInit(talkerGgufPath, codecGgufPath, 8.0f)
@@ -171,9 +201,7 @@ class TtsDaemonService : Service() {
                     resetIdleTimer()
                     return true
                 }
-                releaseQwenLocked()
-                releaseCustomVitsEngineLocked()
-                releaseFastEngineLocked()
+                releaseEnginesLocked()
 
                 runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
                 val loaded = FastCloneTtsEngine.load(fastModelDir)
@@ -201,9 +229,7 @@ class TtsDaemonService : Service() {
                     resetIdleTimer()
                     return true
                 }
-                releaseQwenLocked()
-                releaseFastEngineLocked()
-                releaseCustomVitsEngineLocked()
+                releaseEnginesLocked()
 
                 runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
                 val rootDir = File(modelDir)
@@ -229,6 +255,7 @@ class TtsDaemonService : Service() {
 
         override fun getActiveSampleRate(): Int {
             return when (engineMode) {
+                EngineMode.MILI -> MiliTtsEngine.SAMPLE_RATE
                 EngineMode.CUSTOM_VITS -> customVitsEngine?.sampleRate ?: 44100
                 EngineMode.FAST_CLONE, EngineMode.QWEN, EngineMode.NONE -> OpenVoiceDsp.OUTPUT_SR
             }
@@ -236,6 +263,7 @@ class TtsDaemonService : Service() {
 
         override fun getActiveSpeakerCount(): Int {
             return when (engineMode) {
+                EngineMode.MILI -> MiliVoice.entries.size
                 EngineMode.CUSTOM_VITS -> customVitsEngine?.numSpeakers ?: 1
                 else -> 1
             }
@@ -252,7 +280,7 @@ class TtsDaemonService : Service() {
         ): Boolean {
             mainHandler.removeCallbacks(idleKillRunnable)
             synchronized(engineLock) {
-                if (engineMode == EngineMode.CUSTOM_VITS) {
+                if (engineMode == EngineMode.CUSTOM_VITS || engineMode == EngineMode.MILI) {
                     // 单阶段定制 VITS 模型已固化目标音色，无需提取参考音频声纹
                     resetIdleTimer()
                     return true
@@ -268,7 +296,7 @@ class TtsDaemonService : Service() {
                         if (h == 0L) return false
                         QwenTtsBridge.nativeExtractVoiceRefToFiles(h, pcm, outSpkEmbPath, outRefCodesPath)
                     }
-                    EngineMode.CUSTOM_VITS -> true
+                    EngineMode.MILI, EngineMode.CUSTOM_VITS -> true
                     EngineMode.NONE -> false
                 }
                 resetIdleTimer()
@@ -342,9 +370,29 @@ class TtsDaemonService : Service() {
             callback: ITtsStreamCallback
         ) {
             mainHandler.removeCallbacks(idleKillRunnable)
+            val epoch = cancelEpoch.get()
+            val requestedMili = mili
             worker.execute {
                 try {
+                    if (epoch != cancelEpoch.get()) {
+                        callback.onComplete(-5, "")
+                        return@execute
+                    }
                     when (engineMode) {
+                        EngineMode.MILI -> {
+                            val engine = checkNotNull(requestedMili)
+                            val pcm = engine.synthesize(text, speed, speakerId)
+                            // Limit each Binder transaction to half a second of float PCM.
+                            val step = MiliTtsEngine.SAMPLE_RATE / 2
+                            for (i in pcm.indices step step) {
+                                if (epoch != cancelEpoch.get() ||
+                                    !callback.onPcmChunk(pcm.copyOfRange(i, minOf(i + step, pcm.size)))) {
+                                    callback.onComplete(-5, "")
+                                    return@execute
+                                }
+                            }
+                            callback.onComplete(0, "")
+                        }
                         EngineMode.CUSTOM_VITS -> {
                             val ce = customVitsEngine
                             if (ce == null) {
@@ -421,7 +469,11 @@ class TtsDaemonService : Service() {
                         }
                     }
                 } catch (t: Throwable) {
-                    runCatching { callback.onComplete(-3, t.message ?: getString(R.string.tts_synthesis_error)) }
+                    val message = if (requestedMili != null) {
+                        android.util.Log.e("VoiceReadMili", "Synthesis failed", t)
+                        getString(R.string.tts_synthesis_error)
+                    } else t.message ?: getString(R.string.tts_synthesis_error)
+                    runCatching { callback.onComplete(-3, message) }
                 } finally {
                     resetIdleTimer()
                 }
@@ -429,6 +481,7 @@ class TtsDaemonService : Service() {
         }
 
         override fun cancelCurrent() {
+            cancelEpoch.incrementAndGet()
             customVitsEngine?.cancel()
             fastEngine?.cancel()
             val h = handleRef.get()
@@ -441,6 +494,7 @@ class TtsDaemonService : Service() {
 
         override fun getLastError(): String {
             return when (engineMode) {
+                EngineMode.MILI -> miliError
                 EngineMode.CUSTOM_VITS -> if (customVitsEngine?.isBertEngine == true) {
                     CustomVitsWithBertEngine.lastError
                 } else {
@@ -448,7 +502,7 @@ class TtsDaemonService : Service() {
                 }
                 EngineMode.FAST_CLONE -> FastCloneTtsEngine.lastError
                 EngineMode.QWEN -> runCatching { QwenTtsBridge.nativeLastError() }.getOrDefault("")
-                EngineMode.NONE -> CustomVitsWithBertEngine.lastError
+                EngineMode.NONE -> miliError.ifBlank { CustomVitsWithBertEngine.lastError }
                     .ifBlank { CustomVitsTtsEngine.lastError }
                     .ifBlank { FastCloneTtsEngine.lastError }
                     .ifBlank { runCatching { QwenTtsBridge.nativeLastError() }.getOrDefault("") }
@@ -462,9 +516,7 @@ class TtsDaemonService : Service() {
         mainHandler.removeCallbacks(idleKillRunnable)
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         synchronized(engineLock) {
-            releaseCustomVitsEngineLocked()
-            releaseFastEngineLocked()
-            releaseQwenLocked()
+            releaseEnginesLocked()
             engineMode = EngineMode.NONE
         }
         stopSelf()
